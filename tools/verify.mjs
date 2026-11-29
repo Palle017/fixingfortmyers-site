@@ -13,8 +13,21 @@ const htmlFiles=[
   ...fs.readdirSync('.').filter(name=>name.endsWith('.html')&&name!=='googlefc91785ed4d05625.html'),
   ...fs.readdirSync('blog').filter(name=>name.endsWith('.html')).map(name=>path.join('blog',name)),
 ];
+const origin = 'https://fixingfortmyers.com';
+const sitemap = new JSDOM(fs.readFileSync('sitemap.xml', 'utf8'), {contentType: 'text/xml'});
+const sitemapPages = [...sitemap.window.document.getElementsByTagNameNS('http://www.sitemaps.org/schemas/sitemap/0.9', 'loc')].map(loc => loc.textContent.trim());
+sitemap.window.close();
+assert.ok(sitemapPages.length > 0, 'sitemap: no page URLs');
+const canonicalByUrl = new Map(sitemapPages.map(url => [url, null]));
+assert.equal(canonicalByUrl.size, sitemapPages.length, 'sitemap: duplicate page URLs');
 for(const file of htmlFiles){
   const html=fs.readFileSync(file,'utf8'),dom=new JSDOM(html),d=dom.window.document;pages++;
+  const url = origin + '/' + file.replaceAll(path.sep, '/').replace(/(^|\/)index\.html$/, '$1').replace(/\.html$/, '');
+  if (canonicalByUrl.has(url)) {
+    const canonicals = [...d.querySelectorAll('link[rel="canonical"]')].map(link => link.getAttribute('href'));
+    assert.deepEqual(canonicals, [url], `${file}: canonical must exactly match the sitemap URL`);
+    canonicalByUrl.set(url, file);
+  }
   for(const script of d.querySelectorAll('script[type="application/ld+json"]')){JSON.parse(script.textContent);schemas++;}
   const ids=[...d.querySelectorAll('[id]')].map(x=>x.id);assert.equal(new Set(ids).size,ids.length,`${file}: duplicate IDs`);
   assert.ok(!/Mon.{0,8}Sat.{0,30}7.?AM|"opens":\s*"07:00"|Monday through Saturday, 7am/i.test(html),file+': obsolete hours');
@@ -34,6 +47,9 @@ for(const file of htmlFiles){
     assert.ok(fs.existsSync(local)||fs.existsSync(local+'.html'),`${file}: missing ${ref}`);links++;
   }
   dom.window.close();
+}
+for (const [url, file] of canonicalByUrl) {
+  assert.ok(file, `sitemap: ${url} does not map to a checked HTML page`);
 }
 const summary={at:new Date().toISOString(),pages,schemas,localLinks:links,providers:'mocked',productionVerified:false};
 fs.writeFileSync('docs/evidence/structure.json',JSON.stringify(summary,null,2)+'\n');console.log(summary);
