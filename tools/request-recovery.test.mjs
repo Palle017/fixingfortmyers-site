@@ -131,3 +131,64 @@ test('untrusted receipt text is neither rendered as markup nor shown as a reques
   assert.equal(x.field('done').querySelector('img'), null);
   assert.doesNotMatch(x.field('done').textContent, /<img|onerror|Request reference:/);
 });
+
+test('a failed keyboard submission restores lost focus to Retry after unlocking the form', async t => {
+  let rejectSend;
+  const x = setup(t, () => new Promise((_, reject) => { rejectSend = reject; }));
+  x.fill();
+  x.field('submit').focus();
+  x.send();
+  // Chromium drops focus to body when the active submit button becomes disabled.
+  // jsdom needs an explicit focus transfer to reproduce that transition.
+  x.d.body.tabIndex = -1;
+  x.d.body.focus();
+  assert.equal(x.d.activeElement, x.d.body);
+  rejectSend(new Error('synthetic connection loss'));
+  await settle();
+  assert.equal(x.field('submit').disabled, false);
+  assert.equal(x.field('submit').textContent, 'Retry request');
+  assert.equal(x.d.activeElement, x.field('submit'));
+});
+
+test('a failed request respects a visitor who moved focus or closed the dialog', async t => {
+  for (const closeDialog of [false, true]) {
+    let rejectSend;
+    const x = setup(t, () => new Promise((_, reject) => { rejectSend = reject; }));
+    const dialog = x.d.createElement('dialog');
+    x.d.body.append(dialog);
+    dialog.open = true;
+    dialog.append(x.form);
+    x.fill();
+    x.field('submit').focus();
+    x.send();
+    const phone = x.form.querySelector('a[href^="tel:"]');
+    if (closeDialog) {
+      dialog.open = false;
+      x.d.body.append(x.form); // The live dialog restores its panel to the page.
+      x.field('submit').blur();
+    } else {
+      phone.focus();
+    }
+    rejectSend(new Error('synthetic connection loss'));
+    await settle();
+    assert.equal(x.d.activeElement, closeDialog ? x.d.body : phone);
+  }
+});
+
+test('a delayed dialog autofocus during a send still leaves Retry focused on failure', async t => {
+  let rejectSend;
+  const x = setup(t, () => new Promise((_, reject) => { rejectSend = reject; }));
+  const dialog = x.d.createElement('dialog');
+  x.d.body.append(dialog);
+  dialog.open = true;
+  const heading = x.field('heading');
+  dialog.append(heading, x.form);
+  x.fill();
+  x.field('submit').focus();
+  x.send();
+  heading.tabIndex = -1;
+  heading.focus(); // The dialog's pageshow callback can run after the send starts.
+  rejectSend(new Error('synthetic connection loss'));
+  await settle();
+  assert.equal(x.d.activeElement, x.field('submit'));
+});

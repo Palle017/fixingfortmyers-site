@@ -159,6 +159,8 @@
     inFlight = true;
     // Freeze the submitted snapshot while waiting. Otherwise edits made during
     // a slow response could disappear when the earlier request is acknowledged.
+    const hadFormFocus = form.contains(document.activeElement);
+    const dialog = form.closest('dialog');
     const controls = [...form.querySelectorAll('input, textarea, select, button')]
       .map(control => ({control, disabled:control.disabled}));
     controls.forEach(({control}) => { control.disabled = true; });
@@ -190,6 +192,11 @@
       controls.forEach(({control, disabled}) => { control.disabled = disabled; });
       form.removeAttribute('aria-busy');
       if (form.hidden) submit.textContent = 'Send request';
+      else if (hadFormFocus && (!dialog || dialog.open) &&
+               (document.activeElement === document.body || document.activeElement === dialog ||
+                (dialog && document.activeElement === $('request-heading')))) {
+        submit.focus();
+      }
     }
   });
 })();
