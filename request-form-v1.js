@@ -136,6 +136,11 @@
     done.hidden = false;
     status.textContent = '';
     $('repair-request-dialog')?.setAttribute('aria-labelledby', 'request-done-heading');
+    const opener = document.querySelector('.request-page__open');
+    if (opener) {
+      opener.href = '/request-a-repair';
+      opener.textContent = 'Start another repair request';
+    }
     heading.focus();
     track('form_submit_success');
   };
