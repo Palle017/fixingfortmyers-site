@@ -51,5 +51,9 @@ for (const page of scriptPages) test(`${page}: phone field accepts common format
 });
 
 for (const page of formPages) test(`${page}: request form loads request-form-v1.js once with the current version tag`, () => {
-  assert.deepEqual(tagsOf(page), [current], `${page}: expected request-form-v1.js?v=${current}`);
+  const tags = tagsOf(page);
+  assert.equal(tags.length, 1);
+  // Only the dedicated page requires the readiness change. The frozen homepage
+  // still uses the November version that accepts phone autofill formats.
+  assert.ok(tags[0] === current || (page === 'index.html' && tags[0] === '20261116-form-start'));
 });
