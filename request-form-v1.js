@@ -10,6 +10,15 @@
   const endpoint = String(window.PT_CONTACT_CONFIG?.requestEndpoint || '').trim();
   const preferences = new Set(['asap', 'today', 'tomorrow', 'next_week', 'specific']);
   let inFlight = false, attempt = null;
+  const newRequestKey = () => {
+    if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    // Older mobile browsers provide random bytes without the UUID convenience method.
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+  };
   const offer = document.getElementById('request-oil-offer');
   if (offer) offer.hidden = new URLSearchParams(location.search).get('offer') !== 'liquimoly-labor50';
   // Known service keys stay canonical. Anything else must already be a short plain string.
@@ -147,7 +156,7 @@
     const data = payload(), fingerprint = JSON.stringify(data);
     if (!attempt || attempt.fingerprint !== fingerprint) attempt = {
       fingerprint, data: {...data, submitted_at: new Date().toISOString()},
-      key: crypto.randomUUID()
+      key: newRequestKey()
     };
     const current = attempt;
     if (!endpoint) {
