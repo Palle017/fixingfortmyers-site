@@ -213,4 +213,9 @@
       }
     }
   });
+  const loadFallback = $('request-load-fallback');
+  if (loadFallback && endpoint) {
+    form.hidden = false;
+    loadFallback.hidden = true;
+  }
 })();

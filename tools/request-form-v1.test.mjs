@@ -42,6 +42,24 @@ function setup(t, {page='index.html', endpoint='https://receiver.invalid/request
   return {w,d,form,calls,logs,tools,enter,fill,send,preference};
 }
 
+test('the dedicated page exposes the phone fallback until the configured submit handler is ready', t=>{
+  const dom = new JSDOM(read('request-a-repair.html'), {runScripts:'outside-only'});
+  t.after(()=>dom.window.close());
+  const d = dom.window.document, form = d.getElementById('bookingForm');
+  const fallback = d.getElementById('request-load-fallback');
+  assert.equal(form.hidden, true);
+  assert.equal(fallback.hidden, false);
+  assert.ok(fallback.querySelector('a[href="tel:+12393972048"]'));
+  dom.window.eval(read('request-form-v1.js'));
+  assert.equal(form.hidden, true, 'absent endpoint keeps the form unavailable');
+  assert.equal(fallback.hidden, false);
+
+  const ready = setup(t, {page:'request-a-repair.html'});
+  assert.equal(ready.form.hidden, false);
+  assert.equal(ready.d.getElementById('request-load-fallback').hidden, true);
+  assert.equal(ready.calls.length, 0);
+});
+
 test('both entry pages share the short callback form, optional notes, a hidden service and no Phase-2 controls', t=>{
   for(const page of ['index.html','request-a-repair.html']){
     const x=setup(t,{page});
