@@ -26,6 +26,11 @@
   panel.before(placeholder);
   let returnTo;
 
+  const focusHeading = () => {
+    const heading = document.getElementById(dialog.getAttribute('aria-labelledby'));
+    heading.tabIndex = -1;
+    heading.focus({preventScroll:true});
+  };
   const restorePanel = () => {
     placeholder.after(panel);
     placeholder.hidden = true;
@@ -41,9 +46,7 @@
     catch (_) { restorePanel(); return false; }
     document.documentElement.classList.add('repair-dialog-open');
     dialog.scrollTop = 0;
-    const heading = document.getElementById('request-heading');
-    heading.tabIndex = -1;
-    heading.focus({preventScroll:true});
+    focusHeading();
     return true;
   };
   close.addEventListener('click', () => dialog.close());
@@ -81,7 +84,7 @@
     // Initial fragment navigation can move focus after deferred scripts run.
     window.addEventListener('pageshow', () => requestAnimationFrame(() => {
       if (dialog.open && !dialog.contains(document.activeElement)) {
-        document.getElementById('request-heading').focus({preventScroll:true});
+        focusHeading();
       }
     }), {once:true});
   }

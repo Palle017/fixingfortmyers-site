@@ -84,6 +84,22 @@ test('unsupported dialog browsers keep the inline form and contact fallback', t 
   assert.ok(d.querySelector('noscript a[href="tel:+12393972048"]'));
   assert.deepEqual(calls, []);
 });
+
+test('reopening a saved receipt focuses its visible heading without another submission', t => {
+  const {d, click, calls} = setup(t);
+  const opener = d.querySelector('.home-start__actions .btn--primary');
+  click(opener);
+  const dialog = d.getElementById('repair-request-dialog');
+  const savedHeading = d.getElementById('request-done-heading');
+  d.getElementById('bookingForm').hidden = true;
+  d.getElementById('request-heading').hidden = true;
+  d.getElementById('request-done').hidden = false;
+  dialog.setAttribute('aria-labelledby', savedHeading.id);
+  click(dialog.querySelector('button'));
+  click(opener);
+  assert.equal(d.activeElement, savedHeading);
+  assert.deepEqual(calls, []);
+});
 test('review event opens the same minimal form without an automatic lead submission', async t => {
   const {d, w, calls} = setup(t);
   w.matchMedia = () => ({matches:false});
