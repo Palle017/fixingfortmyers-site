@@ -222,10 +222,11 @@ def sidebar_rows(nodes):
         if any(not isinstance(n.get(k), (int, float)) for n in (link, age) for k in ('top', 'left', 'width')):
             continue
         gap = age['left'] - (link['left'] + link['width'])
-        if (abs(link['top'] - age['top']) > 4 or not 0 <= gap <= 320
+        row_width = age['left'] + age['width'] - link['left']
+        if (abs(link['top'] - age['top']) > 4 or gap < 0 or row_width > 320
                 or link['width'] <= 0 or age['width'] <= 0):
             continue
-        result[i] = dict(link, name=label, width=age['left'] + age['width'] - link['left'])
+        result[i] = dict(link, name=label, width=row_width)
     return result
 
 
