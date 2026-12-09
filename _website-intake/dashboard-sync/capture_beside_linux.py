@@ -37,7 +37,7 @@ import time
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from beside_capture_diagnostics import CaptureDiagnostic, run_stage, diagnostic_line, readiness_diagnostic
-from beside_uia import CaptureError, conversation  # noqa: E402  (same validator as Windows)
+from beside_uia import CAPTION, CaptureError, conversation  # noqa: E402  (same validator as Windows)
 
 APP = 'https://app.beside.com'
 CHATS = APP + '/chats'
@@ -196,6 +196,40 @@ def account_visible(names, settings):
     return any(n.endswith(' ' + heading) for n in names) and any(n.startswith(mailbox + ' ') for n in names)
 
 
+def sidebar_rows(nodes):
+    """Adapt split contact and age cells to the existing caption and row bounds.
+
+    An age must be the next rendered text after the link's own title, on the
+    same line to its right. Never infer a time from the scan or another row.
+    Keep unrecognized layouts unchanged so the identity validator refuses them.
+    """
+    result = list(nodes)
+    for i, link in enumerate(nodes):
+        if link.get('role') != 'ControlType.Hyperlink' or not CHAT_URL.fullmatch(link.get('value') or ''):
+            continue
+        name = link.get('name') or ''
+        if not name or CAPTION.match(name) or i + 2 >= len(nodes):
+            continue
+        title, age = nodes[i + 1:i + 3]
+        if (link.get('id') != i or title.get('parent') != i or title.get('name') != name
+                or title.get('role') != 'ControlType.Text' or age.get('role') != 'ControlType.Text'
+                or age.get('parent') != link.get('parent')):
+            continue
+        label = name + ' ' + (age.get('name') or '')
+        parsed = CAPTION.fullmatch(label)
+        if not parsed or parsed['title'] != name:
+            continue
+        if any(not isinstance(n.get(k), (int, float)) for n in (link, age) for k in ('top', 'left', 'width')):
+            continue
+        gap = age['left'] - (link['left'] + link['width'])
+        row_width = age['left'] + age['width'] - link['left']
+        if (abs(link['top'] - age['top']) > 4 or gap < 0 or row_width > 320
+                or link['width'] <= 0 or age['width'] <= 0):
+            continue
+        result[i] = dict(link, name=label, width=row_width)
+    return result
+
+
 def inventory_records(nodes):
     records = []; seen = set()
     for node in nodes:
@@ -341,9 +375,27 @@ def observe_page(page, url):
     title = page.title() or ''
     if not CHATS_TITLE.fullmatch(title):
         return None
-    nodes = page.evaluate(DOM_NODES_JS, {'maxNodes': MAX_NODES, 'maxDepth': MAX_DEPTH})
+    nodes = sidebar_rows(page.evaluate(DOM_NODES_JS, {'maxNodes': MAX_NODES, 'maxDepth': MAX_DEPTH}))
     return {'observed_at': stamp(), 'observed_url_before': before, 'observed_url_after': page.url,
             'title': title, 'nodes': nodes}
+
+
+def open_observed_thread(page, url, *, timeout_ms=25000):
+    """Follow only the unique inventory target, even if the chat list repaints."""
+    match = CHAT_URL.fullmatch(url)
+    if not match:
+        raise LinuxCaptureError('Unexpected observed conversation URL')
+    # A saved ElementHandle can detach between reading its href and clicking.
+    # A strict locator waits for this exact link and re-resolves it on repaint.
+    path = '/chats/' + match.group(1)
+    link = page.locator(f'a[href="{path}"], a[href="{url}"]')
+    deadline = time.monotonic() + timeout_ms / 1000
+    if link.evaluate('a => a.href', timeout=timeout_ms) != url:
+        raise LinuxCaptureError('Unexpected observed conversation URL')
+    remaining = int((deadline - time.monotonic()) * 1000)
+    if remaining <= 0:
+        raise LinuxCaptureError('Observed conversation link not currently present')
+    link.click(timeout=remaining)  # May mark this conversation read.
 
 
 def capture(mode, output, settings, *, cid=None, inventory_path=None):
@@ -355,17 +407,13 @@ def capture(mode, output, settings, *, cid=None, inventory_path=None):
         page = chats_page(context, settings)
         if mode == 'inventory':
             wait_for_visible_inventory(page)
-            nodes = page.evaluate(DOM_NODES_JS, {'maxNodes': MAX_NODES, 'maxDepth': MAX_DEPTH})
+            nodes = sidebar_rows(page.evaluate(DOM_NODES_JS, {'maxNodes': MAX_NODES, 'maxDepth': MAX_DEPTH}))
             payload = inventory_payload(nodes, page.title())
             write_create_only(out, payload)
             return {'ok': True, 'mode': mode, 'conversations_read': len(payload['records']), 'complete': False,
                     'customer_messages_sent': False}
         url = observed['url']
-        # Documented selector (browser_readers.js): a[href*="/chats/prv_"]; exact match on the resolved href.
-        links = [a for a in page.query_selector_all('a[href*="/chats/prv_"]') if a.evaluate('a => a.href') == url]
-        if not links:
-            raise LinuxCaptureError('Observed conversation link not currently present')
-        links[0].click()  # opens the thread; may mark it read. No sends, edits or deletions.
+        open_observed_thread(page, url)
         seconds = float(settings.get('beside_linux_thread_stable_seconds', 20))
         try:
             payload = stable_thread(cid, url, observed['label'], lambda: observe_page(page, url), deadline_seconds=seconds)
@@ -373,10 +421,7 @@ def capture(mode, output, settings, *, cid=None, inventory_path=None):
             # One retry for a thread that was still rendering or got a new message mid-read:
             # short wait, open it again, and require three fresh matching observations.
             page.wait_for_timeout(1500)
-            links = [a for a in page.query_selector_all('a[href*="/chats/prv_"]') if a.evaluate('a => a.href') == url]
-            if not links:
-                raise LinuxCaptureError('Observed conversation link not currently present')
-            links[0].click()
+            open_observed_thread(page, url)
             payload = stable_thread(cid, url, observed['label'], lambda: observe_page(page, url), deadline_seconds=seconds)
         write_create_only(out, payload)
         return {'ok': True, 'mode': mode, 'conversation_id': cid, 'captured_nodes': len(payload['nodes']),

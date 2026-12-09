@@ -393,6 +393,64 @@ class SafetyAndWiring(unittest.TestCase):
                 self.assertIsNone(re.search(r'(?i)(bearer\s+[a-z0-9]|service_token"\s*:\s*"[^"]{8}|sync_token"\s*:\s*"[^"]{8}|sk-[a-z0-9]{10})', text), f)
 
 
+class ThreadLinkTests(unittest.TestCase):
+    def split_row(self):
+        return [
+            dict(id=0, parent=-1, role='ControlType.Hyperlink', name='Jane Synthetic',
+                 value=URL_A, left=390, width=100, top=60),
+            dict(id=1, parent=0, role='ControlType.Text', name='Jane Synthetic',
+                 left=390, width=100, top=60),
+            dict(id=2, parent=-1, role='ControlType.Text', name='2h',
+                 left=630, width=15, top=61),
+        ]
+
+    def test_split_caption_includes_actual_age_and_whole_sidebar_width(self):
+        raw = self.split_row()
+        result = L.sidebar_rows(raw)
+        self.assertEqual(result[0]['name'], 'Jane Synthetic 2h')
+        self.assertEqual(result[0]['width'], 255)
+        self.assertEqual(raw[0]['name'], 'Jane Synthetic')
+        self.assertEqual(L.inventory_records(result)[0]['label'], 'Jane Synthetic 2h')
+        self.assertEqual(L.sidebar_rows(result), result)
+
+    def test_never_borrow_an_age_from_another_row_or_a_preview(self):
+        for index, patch in [(1, dict(parent=8)), (1, dict(name='Someone Else')),
+                             (2, dict(top=95)), (2, dict(name='2h preview')),
+                             (2, dict(left=800)), (2, dict(parent=9)), (2, dict(left=200))]:
+            nodes = self.split_row()
+            nodes[index].update(patch)
+            self.assertEqual(L.sidebar_rows(nodes), nodes)
+
+    def test_only_exact_relative_or_absolute_link_is_eligible(self):
+        page = mock.Mock()
+        link = page.locator.return_value
+        link.evaluate.return_value = URL_A
+        with mock.patch.object(L.time, 'monotonic', side_effect=[1, 1.25]):
+            L.open_observed_thread(page, URL_A, timeout_ms=1000)
+        page.locator.assert_called_once_with(f'a[href="/chats/{A}"], a[href="{URL_A}"]')
+        link.evaluate.assert_called_once_with('a => a.href', timeout=1000)
+        link.click.assert_called_once_with(timeout=750)
+
+    def test_invalid_or_redirected_target_fails_closed(self):
+        page = mock.Mock()
+        for bad in (URL_A + '?extra', URL_A + '/other', 'https://example.org/chats/' + A):
+            with self.assertRaises(L.LinuxCaptureError):
+                L.open_observed_thread(page, bad)
+        page.locator.assert_not_called()
+        page.locator.return_value.evaluate.return_value = 'https://example.org/chats/' + A
+        with self.assertRaises(L.LinuxCaptureError):
+            L.open_observed_thread(page, URL_A)
+        page.locator.return_value.click.assert_not_called()
+
+    def test_expired_wait_never_disables_the_click_timeout(self):
+        page = mock.Mock()
+        page.locator.return_value.evaluate.return_value = URL_A
+        with mock.patch.object(L.time, 'monotonic', side_effect=[1, 2]):
+            with self.assertRaises(L.LinuxCaptureError):
+                L.open_observed_thread(page, URL_A, timeout_ms=1000)
+        page.locator.return_value.click.assert_not_called()
+
+
 class RealDomExtraction(unittest.TestCase):
     """Optional: real Chromium, offline set_content(), no network. Skipped when Playwright is absent."""
     def test_js_matches_static_extractor(self):
@@ -419,6 +477,50 @@ class RealDomExtraction(unittest.TestCase):
         self.assertTrue(L.account_visible(names, SETTINGS))
         obs = [observation(t, nodes) for t in ('2026-10-21T16:00:00.000Z', '2026-10-21T16:00:00.400Z', '2026-10-21T16:00:00.800Z')]
         self.assertTrue(L.identity_verified(L.thread_candidate(A, URL_A, 'Jane Synthetic 2h', obs)))
+
+    def test_replaced_target_reacquired_and_ambiguous_or_missing_target_refused(self):
+        try:
+            from playwright.sync_api import sync_playwright, Error, TimeoutError
+        except ImportError:
+            self.skipTest('playwright not installed')
+        import os
+        with sync_playwright() as pw:
+            try:
+                browser = pw.chromium.launch(executable_path=os.environ.get('BESIDE_TEST_CHROMIUM') or None,
+                                             args=['--no-sandbox'])
+            except Exception as exc:
+                self.skipTest('chromium unavailable: ' + type(exc).__name__)
+            page = browser.new_page()
+            page.route('**/*', lambda route: route.abort())
+            page.set_content(f'<base href="{L.APP}/"><a href="/chats/{A}" id="old">old</a>'
+                             '<a href="/chats/prv_00000000000000000000000000">other</a>')
+            page.evaluate("""() => {
+                document.addEventListener('click', e => {
+                    e.preventDefault()
+                    document.title = e.target.textContent
+                })
+            }""")
+            def replacing_locator(selector):
+                link = page.locator(selector)
+                def evaluate(*args, **kwargs):
+                    original = link.evaluate(*args, **kwargs)
+                    page.evaluate("""url => {
+                        const fresh = document.createElement('a')
+                        fresh.href = url
+                        fresh.textContent = 'replacement'
+                        document.getElementById('old').replaceWith(fresh)
+                    }""", original)
+                    return original
+                return SimpleNamespace(evaluate=evaluate, click=link.click)
+            L.open_observed_thread(SimpleNamespace(locator=replacing_locator), URL_A)
+            self.assertEqual(page.title(), 'replacement')
+            page.evaluate("() => { const a = document.querySelector('a'); a.after(a.cloneNode(true)) }")
+            with self.assertRaisesRegex(Error, 'strict mode'):
+                L.open_observed_thread(page, URL_A, timeout_ms=1000)
+            page.evaluate("() => document.querySelectorAll('a').forEach(a => a.remove())")
+            with self.assertRaises(TimeoutError):
+                L.open_observed_thread(page, URL_A, timeout_ms=200)
+            browser.close()
 
     def test_end_to_end_capture_offline(self):
         """capture() inventory + thread against the fixture served by route() (no network)."""
