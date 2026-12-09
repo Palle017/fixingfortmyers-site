@@ -346,6 +346,24 @@ def observe_page(page, url):
             'title': title, 'nodes': nodes}
 
 
+def open_observed_thread(page, url, *, timeout_ms=12000):
+    """Follow only the unique inventory target, even if the chat list repaints."""
+    match = CHAT_URL.fullmatch(url)
+    if not match:
+        raise LinuxCaptureError('Unexpected observed conversation URL')
+    # A saved ElementHandle can detach between reading its href and clicking.
+    # A strict locator waits for this exact link and re-resolves it on repaint.
+    path = '/chats/' + match.group(1)
+    link = page.locator(f'a[href="{path}"], a[href="{url}"]')
+    deadline = time.monotonic() + timeout_ms / 1000
+    if link.evaluate('a => a.href', timeout=timeout_ms) != url:
+        raise LinuxCaptureError('Unexpected observed conversation URL')
+    remaining = int((deadline - time.monotonic()) * 1000)
+    if remaining <= 0:
+        raise LinuxCaptureError('Observed conversation link not currently present')
+    link.click(timeout=remaining)  # May mark this conversation read.
+
+
 def capture(mode, output, settings, *, cid=None, inventory_path=None):
     require_enabled(settings)
     out = private_output(output, settings)
@@ -361,11 +379,7 @@ def capture(mode, output, settings, *, cid=None, inventory_path=None):
             return {'ok': True, 'mode': mode, 'conversations_read': len(payload['records']), 'complete': False,
                     'customer_messages_sent': False}
         url = observed['url']
-        # Documented selector (browser_readers.js): a[href*="/chats/prv_"]; exact match on the resolved href.
-        links = [a for a in page.query_selector_all('a[href*="/chats/prv_"]') if a.evaluate('a => a.href') == url]
-        if not links:
-            raise LinuxCaptureError('Observed conversation link not currently present')
-        links[0].click()  # opens the thread; may mark it read. No sends, edits or deletions.
+        open_observed_thread(page, url)
         seconds = float(settings.get('beside_linux_thread_stable_seconds', 20))
         try:
             payload = stable_thread(cid, url, observed['label'], lambda: observe_page(page, url), deadline_seconds=seconds)
@@ -373,10 +387,7 @@ def capture(mode, output, settings, *, cid=None, inventory_path=None):
             # One retry for a thread that was still rendering or got a new message mid-read:
             # short wait, open it again, and require three fresh matching observations.
             page.wait_for_timeout(1500)
-            links = [a for a in page.query_selector_all('a[href*="/chats/prv_"]') if a.evaluate('a => a.href') == url]
-            if not links:
-                raise LinuxCaptureError('Observed conversation link not currently present')
-            links[0].click()
+            open_observed_thread(page, url)
             payload = stable_thread(cid, url, observed['label'], lambda: observe_page(page, url), deadline_seconds=seconds)
         write_create_only(out, payload)
         return {'ok': True, 'mode': mode, 'conversation_id': cid, 'captured_nodes': len(payload['nodes']),
