@@ -394,6 +394,33 @@ class SafetyAndWiring(unittest.TestCase):
 
 
 class ThreadLinkTests(unittest.TestCase):
+    def split_row(self):
+        return [
+            dict(id=0, parent=-1, role='ControlType.Hyperlink', name='Jane Synthetic',
+                 value=URL_A, left=390, width=100, top=60),
+            dict(id=1, parent=0, role='ControlType.Text', name='Jane Synthetic',
+                 left=390, width=100, top=60),
+            dict(id=2, parent=-1, role='ControlType.Text', name='2h',
+                 left=630, width=15, top=61),
+        ]
+
+    def test_split_caption_includes_actual_age_and_whole_sidebar_width(self):
+        raw = self.split_row()
+        result = L.sidebar_rows(raw)
+        self.assertEqual(result[0]['name'], 'Jane Synthetic 2h')
+        self.assertEqual(result[0]['width'], 255)
+        self.assertEqual(raw[0]['name'], 'Jane Synthetic')
+        self.assertEqual(L.inventory_records(result)[0]['label'], 'Jane Synthetic 2h')
+        self.assertEqual(L.sidebar_rows(result), result)
+
+    def test_never_borrow_an_age_from_another_row_or_a_preview(self):
+        for index, patch in [(1, dict(parent=8)), (1, dict(name='Someone Else')),
+                             (2, dict(top=95)), (2, dict(name='2h preview')),
+                             (2, dict(left=800)), (2, dict(parent=9)), (2, dict(left=200))]:
+            nodes = self.split_row()
+            nodes[index].update(patch)
+            self.assertEqual(L.sidebar_rows(nodes), nodes)
+
     def test_only_exact_relative_or_absolute_link_is_eligible(self):
         page = mock.Mock()
         link = page.locator.return_value

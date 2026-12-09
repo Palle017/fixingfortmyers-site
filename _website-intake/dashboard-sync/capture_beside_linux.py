@@ -37,7 +37,7 @@ import time
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from beside_capture_diagnostics import CaptureDiagnostic, run_stage, diagnostic_line, readiness_diagnostic
-from beside_uia import CaptureError, conversation  # noqa: E402  (same validator as Windows)
+from beside_uia import CAPTION, CaptureError, conversation  # noqa: E402  (same validator as Windows)
 
 APP = 'https://app.beside.com'
 CHATS = APP + '/chats'
@@ -196,6 +196,39 @@ def account_visible(names, settings):
     return any(n.endswith(' ' + heading) for n in names) and any(n.startswith(mailbox + ' ') for n in names)
 
 
+def sidebar_rows(nodes):
+    """Adapt split contact and age cells to the existing caption and row bounds.
+
+    An age must be the next rendered text after the link's own title, on the
+    same line to its right. Never infer a time from the scan or another row.
+    Keep unrecognized layouts unchanged so the identity validator refuses them.
+    """
+    result = list(nodes)
+    for i, link in enumerate(nodes):
+        if link.get('role') != 'ControlType.Hyperlink' or not CHAT_URL.fullmatch(link.get('value') or ''):
+            continue
+        name = link.get('name') or ''
+        if not name or CAPTION.match(name) or i + 2 >= len(nodes):
+            continue
+        title, age = nodes[i + 1:i + 3]
+        if (link.get('id') != i or title.get('parent') != i or title.get('name') != name
+                or title.get('role') != 'ControlType.Text' or age.get('role') != 'ControlType.Text'
+                or age.get('parent') != link.get('parent')):
+            continue
+        label = name + ' ' + (age.get('name') or '')
+        parsed = CAPTION.fullmatch(label)
+        if not parsed or parsed['title'] != name:
+            continue
+        if any(not isinstance(n.get(k), (int, float)) for n in (link, age) for k in ('top', 'left', 'width')):
+            continue
+        gap = age['left'] - (link['left'] + link['width'])
+        if (abs(link['top'] - age['top']) > 4 or not 0 <= gap <= 320
+                or link['width'] <= 0 or age['width'] <= 0):
+            continue
+        result[i] = dict(link, name=label, width=age['left'] + age['width'] - link['left'])
+    return result
+
+
 def inventory_records(nodes):
     records = []; seen = set()
     for node in nodes:
@@ -341,12 +374,12 @@ def observe_page(page, url):
     title = page.title() or ''
     if not CHATS_TITLE.fullmatch(title):
         return None
-    nodes = page.evaluate(DOM_NODES_JS, {'maxNodes': MAX_NODES, 'maxDepth': MAX_DEPTH})
+    nodes = sidebar_rows(page.evaluate(DOM_NODES_JS, {'maxNodes': MAX_NODES, 'maxDepth': MAX_DEPTH}))
     return {'observed_at': stamp(), 'observed_url_before': before, 'observed_url_after': page.url,
             'title': title, 'nodes': nodes}
 
 
-def open_observed_thread(page, url, *, timeout_ms=12000):
+def open_observed_thread(page, url, *, timeout_ms=25000):
     """Follow only the unique inventory target, even if the chat list repaints."""
     match = CHAT_URL.fullmatch(url)
     if not match:
@@ -373,7 +406,7 @@ def capture(mode, output, settings, *, cid=None, inventory_path=None):
         page = chats_page(context, settings)
         if mode == 'inventory':
             wait_for_visible_inventory(page)
-            nodes = page.evaluate(DOM_NODES_JS, {'maxNodes': MAX_NODES, 'maxDepth': MAX_DEPTH})
+            nodes = sidebar_rows(page.evaluate(DOM_NODES_JS, {'maxNodes': MAX_NODES, 'maxDepth': MAX_DEPTH}))
             payload = inventory_payload(nodes, page.title())
             write_create_only(out, payload)
             return {'ok': True, 'mode': mode, 'conversations_read': len(payload['records']), 'complete': False,
