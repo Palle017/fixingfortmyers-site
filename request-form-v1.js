@@ -1,5 +1,6 @@
 // Callback request: name, phone and vehicle, plus optional VIN, callback time,
-// notes and a hidden service from ?service=. No customer data is stored in browser storage or logs.
+// notes and a hidden service from ?service=. A half-filled draft is kept only in this
+// browser's localStorage (never sent until submit) and nothing is written to logs.
 (() => {
   'use strict';
   const form = document.getElementById('bookingForm');
@@ -76,6 +77,138 @@
   form.querySelectorAll('[name="callback_preference"]').forEach(radio => radio.addEventListener('change', () => {
     $('request-callback-time').hidden = !form.querySelector('#callback-specific').checked;
   }));
+  // Draft saving (Raj, Dec 14, 2026): a half-filled request survives a reload or an
+  // interrupted mobile visit. The draft lives only in this browser's localStorage, is
+  // never sent anywhere until the visitor submits, expires after 7 days, and is removed
+  // after a confirmed receipt or when the visitor presses Clear.
+  const draftKey = 'pt-repair-draft-v1';
+  const draftMaxAge = 7 * 24 * 60 * 60 * 1000;
+  // Optional details (VIN, callback choice) are kept too so a restored draft matches
+  // an earlier unconfirmed send exactly and can reuse its retry key.
+  const draftFields = {name: 'request-name', phone: 'request-phone', vehicle: 'request-vehicle', notes: 'request-notes', vin: 'request-vin'};
+  const draftStore = () => { try { return window.localStorage; } catch (_) { return null; } };
+  const removeDraft = () => { try { draftStore()?.removeItem(draftKey); } catch (_) { /* Drafts are optional. */ } };
+  const readDraft = () => {
+    const store = draftStore();
+    if (!store) return null;
+    let raw = null;
+    try { raw = store.getItem(draftKey); } catch (_) { return null; }
+    if (!raw) return null;
+    try {
+      const draft = JSON.parse(raw);
+      if (!draft || typeof draft !== 'object' || !Number.isFinite(draft.savedAt) ||
+          Date.now() - draft.savedAt > draftMaxAge || !draft.fields || typeof draft.fields !== 'object') {
+        removeDraft();
+        return null;
+      }
+      return draft;
+    } catch (_) { removeDraft(); return null; }
+  };
+  let draftNote = null, savedAttempt = null, draftDone = false;
+  const draftText = value => typeof value === 'string' ? value : '';
+  const collectDraft = () => {
+    const fields = {};
+    for (const [name, id] of Object.entries(draftFields)) fields[name] = String($(id)?.value ?? '');
+    fields.service = String(serviceField?.value ?? '');
+    fields.callback_preference = callbackPreference();
+    fields.callback_at = String($('request-callback-at')?.value ?? '');
+    return fields;
+  };
+  const writeDraft = () => {
+    const store = draftStore();
+    if (!store) return;
+    const fields = collectDraft();
+    const typed = ['name', 'phone', 'vehicle', 'notes', 'vin'].some(name => fields[name].trim());
+    if (!typed) { removeDraft(); return; }
+    try { store.setItem(draftKey, JSON.stringify({v: 1, savedAt: Date.now(), fields, attempt: savedAttempt})); }
+    catch (_) { /* A full or blocked store just means no draft is kept. */ }
+  };
+  const saveDraft = () => {
+    if (draftDone || form.hidden || inFlight) return;
+    writeDraft();
+  };
+  // Called when a send starts, before the controls are frozen, so a reload or crash
+  // mid-send keeps the details and the retry key.
+  const saveDraftBeforeSend = () => { if (!draftDone) writeDraft(); };
+  const hideDraftNote = () => { if (draftNote) draftNote.hidden = true; };
+  const showDraftNote = () => {
+    if (!draftNote) {
+      draftNote = document.createElement('p');
+      draftNote.id = 'request-draft-note';
+      draftNote.className = 'request-hint';
+      draftNote.setAttribute('role', 'status');
+      draftNote.append('We restored the request you started earlier on this device. ');
+      const clear = document.createElement('button');
+      clear.type = 'button';
+      clear.id = 'request-draft-clear';
+      clear.textContent = 'Clear';
+      clear.style.cssText = 'background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer';
+      clear.addEventListener('click', () => {
+        for (const id of Object.values(draftFields)) if ($(id)) $(id).value = '';
+        if (serviceField) serviceField.value = serviceValue(new URLSearchParams(location.search).get('service'));
+        const asap = form.querySelector('#callback-asap');
+        if (asap) asap.checked = true;
+        const at = $('request-callback-at');
+        if (at) at.value = '';
+        const time = $('request-callback-time');
+        if (time) time.hidden = true;
+        savedAttempt = null;
+        attempt = null;
+        removeDraft();
+        hideDraftNote();
+        submit.textContent = 'Send request';
+        $('request-name')?.focus();
+      });
+      draftNote.append(clear);
+    }
+    const anchor = form.querySelector('.request-fields');
+    if (draftNote.parentNode !== form) form.insertBefore(draftNote, anchor || form.firstChild);
+    draftNote.hidden = false;
+  };
+  const restoreDraft = () => {
+    const draft = readDraft();
+    if (!draft) return;
+    const fields = draft.fields;
+    let restored = false;
+    for (const [name, id] of Object.entries(draftFields)) {
+      const input = $(id), value = draftText(fields[name]);
+      // Never overwrite something already on the form, such as a service prefill.
+      if (input && value.trim()) {
+        // Browsers can refill fields themselves on reload; still tell the visitor.
+        if (!input.value) input.value = value;
+        if (input.value === value) restored = true;
+      }
+    }
+    if (serviceField && !serviceField.value && serviceValue(fields.service)) {
+      serviceField.value = serviceValue(fields.service);
+      restored = true;
+    }
+    if (preferences.has(fields.callback_preference) && fields.callback_preference !== 'asap') {
+      const radio = form.querySelector('[name="callback_preference"][value="' + fields.callback_preference + '"]');
+      if (radio) {
+        radio.checked = true;
+        const time = $('request-callback-time');
+        if (time) time.hidden = fields.callback_preference !== 'specific';
+        const at = $('request-callback-at');
+        if (at && fields.callback_preference === 'specific') at.value = draftText(fields.callback_at);
+      }
+    }
+    if ((fields.notes || fields.vin || (fields.callback_preference && fields.callback_preference !== 'asap')) && $('request-options')) {
+      $('request-options').open = true;
+    }
+    // Reuse the idempotency key of an earlier, unconfirmed send of the same details,
+    // so resubmitting a restored draft is a retry and the intake does not save it twice.
+    const prior = draft.attempt;
+    if (prior && typeof prior.fingerprint === 'string' && typeof prior.key === 'string' &&
+        /^[A-Za-z0-9-]{1,128}$/.test(prior.key) && typeof prior.submitted_at === 'string' &&
+        prior.fingerprint === JSON.stringify(payload())) {
+      savedAttempt = {fingerprint: prior.fingerprint, key: prior.key, submitted_at: prior.submitted_at};
+      attempt = {fingerprint: prior.fingerprint, key: prior.key, data: {...payload(), submitted_at: prior.submitted_at}};
+      submit.textContent = 'Retry request';
+    }
+    if (restored) showDraftNote();
+  };
+
   const callbackPreference = () => {
     const value = form.querySelector('[name="callback_preference"]:checked')?.value;
     return preferences.has(value) ? value : 'asap';
@@ -105,6 +238,8 @@
     track('form_start');
   };
   for (const eventName of ['input', 'change', 'focusin']) form.addEventListener(eventName, startForm);
+  for (const eventName of ['input', 'change']) form.addEventListener(eventName, saveDraft);
+  window.addEventListener('pagehide', saveDraft);
 
   const clearStatus = () => {
     if (!inFlight) status.textContent = '';
@@ -139,6 +274,10 @@
       reference.textContent = `Request reference: ${receipt.id.trim()}`;
       done.append(reference);
     }
+    draftDone = true;
+    savedAttempt = null;
+    removeDraft();
+    hideDraftNote();
     form.hidden = true;
     $('request-heading').hidden = true;
     $('request-review-note').hidden = true;
@@ -163,6 +302,8 @@
       fingerprint, data: {...data, submitted_at: new Date().toISOString()},
       key: newRequestKey()
     };
+    savedAttempt = {fingerprint, key: attempt.key, submitted_at: attempt.data.submitted_at};
+    saveDraftBeforeSend();
     const current = attempt;
     if (!endpoint) {
       status.textContent = 'Online requests are temporarily unavailable. Your details are still here. Please try again or call (239) 397-2048.';
@@ -218,4 +359,6 @@
     form.hidden = false;
     loadFallback.hidden = true;
   }
+  // Restore after the readiness check so a draft is only offered on a usable form.
+  if (!form.hidden) restoreDraft();
 })();
