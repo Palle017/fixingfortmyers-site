@@ -47,3 +47,25 @@ Keep the `.blog-cta` block at the end of the post. It uses the existing button c
 - Call → `tel:+12393972048` (`phone_click`)
 - Text → `sms:+12393972048` (`text_click`)
 - Request a repair → `/request-a-repair` (`request_form_click`)
+
+## Preview a private draft
+
+The Gutters blog uses a private draft and a separate publication step. This site
+keeps that separation without sharing the Gutters server, media, or credentials.
+Keep actual drafts outside this **public** repository, including its branches and
+PRs. A noindex tag does not make a public URL private.
+
+On a trusted computer with Node 24 and the repository dependencies installed,
+write a private JSON file with a slug (lowercase hyphenated words), title (up to
+43 characters before the brand suffix), description (up to 160), date
+(`YYYY-MM-DD`), and body (an array of plain-text paragraphs). For example:
+
+    {"slug":"sample-note","title":"A sample note","description":"A sample repair note.","date":"2026-12-14","body":["First paragraph.","Second paragraph."]}
+
+Run `node tools/blog-draft.mjs <private-json>` and redirect standard output to a
+private HTML file outside the checkout. Open locally to check text and structure.
+The preview strips active scripts and links; it is not a pixel-perfect staging
+preview and **must not** be copied to the live site. When ready for public review,
+use the site's normal template and publishing checklist above; do not paste
+customer details or unapproved photos into a public PR. Publication still uses a
+reviewed GitHub PR rather than an endpoint with write access to the site.
