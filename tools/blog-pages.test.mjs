@@ -59,8 +59,8 @@ test('blog index snippet, canonical, published notes, and sitemap entry', () => 
   ];
   assert.deepEqual(titles, [INDEX_TITLE, INDEX_TITLE, INDEX_TITLE]);
   assert.deepEqual(descriptions, [INDEX_DESC, INDEX_DESC, INDEX_DESC]);
-  assert.equal(document.querySelector('link[rel="canonical"]').getAttribute('href'), `${SITE}/blog`);
-  assert.equal(document.querySelector('meta[property="og:url"]').getAttribute('content'), `${SITE}/blog`);
+  assert.equal(document.querySelector('link[rel="canonical"]').getAttribute('href'), `${SITE}/blog/`);
+  assert.equal(document.querySelector('meta[property="og:url"]').getAttribute('content'), `${SITE}/blog/`);
   assert.equal(document.querySelector('meta[property="og:type"]').getAttribute('content'), 'website');
   assert.equal(document.getElementById('blog-empty'), null);
   const listed = [...document.querySelectorAll('#blog-posts li')];
@@ -74,6 +74,7 @@ test('blog index snippet, canonical, published notes, and sitemap entry', () => 
   assert.doesNotMatch(read('sitemap.xml'), /blog\/(?:_template|post-slug)/);
   assert.match(read('site.js'), new RegExp(`'/blog/${NOTE_SLUG}'`));
   const blog = ld(html).flatMap(node => node['@graph'] || [node]).find(node => node['@type'] === 'Blog');
+  assert.equal(blog.url, `${SITE}/blog/`);
   assert.equal(blog.description, INDEX_DESC);
   assert.equal(blog.author.name, 'Tony');
   assert.equal(blog.author.affiliation.name, 'Perfect Timing Auto Repair');
