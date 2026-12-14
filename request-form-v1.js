@@ -173,7 +173,11 @@
     for (const [name, id] of Object.entries(draftFields)) {
       const input = $(id), value = draftText(fields[name]);
       // Never overwrite something already on the form, such as a service prefill.
-      if (input && value.trim() && !input.value) { input.value = value; restored = true; }
+      if (input && value.trim()) {
+        // Browsers can refill fields themselves on reload; still tell the visitor.
+        if (!input.value) input.value = value;
+        if (input.value === value) restored = true;
+      }
     }
     if (serviceField && !serviceField.value && serviceValue(fields.service)) {
       serviceField.value = serviceValue(fields.service);
