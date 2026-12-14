@@ -72,7 +72,13 @@ test('dedicated request page opens immediately with the current homepage form', 
   const home = new JSDOM(markup('index.html'));
   t.after(() => home.window.close());
   assert.equal(d.getElementById('repair-request-dialog').open, true);
-  assert.equal(d.getElementById('contact').outerHTML, home.window.document.getElementById('contact').outerHTML.replace('id="request-heading"', 'id="request-heading" tabindex="-1"'));
+  const form = d.getElementById('bookingForm').cloneNode(true);
+  assert.equal(form.hidden, true, 'the dedicated page waits for its submit handler');
+  form.hidden = false;
+  assert.equal(form.outerHTML, home.window.document.getElementById('bookingForm').outerHTML);
+  const dialog = d.getElementById('repair-request-dialog');
+  assert.ok(dialog.contains(d.getElementById('request-done')));
+  assert.ok(dialog.querySelector('#request-load-fallback a[href="tel:+12393972048"]'));
   assert.equal(d.querySelector('link[rel=canonical]').href, 'https://fixingfortmyers.com/request-a-repair');
   assert.match(d.querySelector('meta[name=robots]').content, /noindex/);
   assert.deepEqual(calls, []);

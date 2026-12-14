@@ -145,7 +145,7 @@
 <div class="request-panel" id="contact" role="region" aria-labelledby="request-heading">
 
         <h2 id="request-heading">Request a callback</h2>
-        <form id="bookingForm" class="repair-request intake-v1" data-intake-version="1" method="post" action="/request-a-repair#contact">
+        <form hidden id="bookingForm" class="repair-request intake-v1" data-intake-version="1" method="post" action="/request-a-repair#contact">
           <div class="request-fields">
             <div><label for="request-name">Name <span>(required)</span></label>
               <input id="request-name" name="name" type="text" enterkeyhint="next" autocomplete="name" maxlength="100" required aria-describedby="request-name-error">
@@ -191,7 +191,7 @@
         </p>
         <div class="request-done" id="request-done" role="status" hidden><h2 id="request-done-heading" tabindex="-1"></h2></div>
 
-<noscript><p>To request a repair, <a href="tel:+12393972048">call (239) 397-2048</a> or <a href="mailto:fixingfortmyers@gmail.com">email fixingfortmyers@gmail.com</a>. The online request form requires JavaScript.</p></noscript>
+        <p id="request-load-fallback">If the online form does not appear, <a href="tel:+12393972048">call (239) 397-2048</a> or <a href="mailto:fixingfortmyers@gmail.com">email the shop</a> to request a callback.</p>
       </div>
       </div>
     </section>
@@ -263,7 +263,7 @@
   <p class="hours-disclaimer" id="hours-disclaimer"><strong>Repair requests 24/7</strong><br>Repair requests and appointment requests are taken 24/7, including nights, weekends and holidays, by form, call or text. Shop repairs at Tony's workshop, mobile repairs from his equipped service van, and pickup are all by appointment; requested times are penciled in until Tony confirms by phone. Calls are answered by an automated intake that takes your details for Tony, who calls you back. Texts go to the shop. Tony reviews your vehicle, symptoms and location before confirming the work, repair location and timing. The temporary workshop and the service van cannot accommodate every job. An immediate reply or visit is not guaranteed. We receive a lot of spam. Name, callback number, repair details and a good callback time help us prepare and prioritize callbacks. Vehicle details help, but send what you know; partial information is welcome.</p>
 </footer>
   <script src="/repair-dialog.js?v=20261106-service-context" defer></script>
-  <script src="/contact-config.js?v=20261106-bayone-public" defer></script><script src="/request-form-v1.js?v=20261116-form-start" defer></script><script src="/site.js?v=20261116-form-start" defer></script>
+  <script src="/contact-config.js?v=20261106-bayone-public" defer></script><script src="/request-form-v1.js?v=20261206-request-ready" defer></script><script src="/site.js?v=20261116-form-start" defer></script>
 <script src="/layout-navigation.js?v=20261106-bayone-public" defer></script>
 </body>
 </html>
