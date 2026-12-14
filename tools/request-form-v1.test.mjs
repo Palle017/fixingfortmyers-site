@@ -386,3 +386,16 @@ test('exact JSON reaches a real isolated HTTP receiver and its 201 response conf
   assert.equal(received.method,'POST');assert.equal(received.path,'/request-v1');assert.deepEqual(Object.keys(received.body).sort(),keys);
   assert.equal(x.form.hidden,true);
 });
+
+test('after confirmation the dedicated opener starts a fresh form only on deliberate navigation', async t=>{
+  const x = setup(t, {page:'request-a-repair.html', search:'?service=ac'});
+  const opener = x.d.querySelector('.request-page__open');
+  assert.equal(opener.getAttribute('href'), '#contact');
+  x.fill();
+  x.send();
+  await settle();
+  assert.equal(x.calls.length, 1);
+  assert.equal(x.d.getElementById('request-done').hidden, false);
+  assert.equal(opener.textContent, 'Start another repair request');
+  assert.equal(opener.getAttribute('href'), '/request-a-repair');
+});
