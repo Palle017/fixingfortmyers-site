@@ -191,3 +191,13 @@ test('stored draft text is restored as a value, never as markup', t => {
   assert.equal(x.field('name').value, payload);
   assert.equal(x.d.querySelectorAll('#bookingForm img').length, 0);
 });
+
+test('the dedicated page restores a draft once its submit handler has revealed the form', t => {
+  const first = visit(t, {page: 'request-a-repair.html'});
+  first.fill();
+  const second = visit(t, {page: 'request-a-repair.html', storage: first.dump()});
+  assert.equal(second.form.hidden, false, 'form revealed by the readiness check');
+  assert.equal(second.field('name').value, 'Synthetic Visitor');
+  assert.equal(second.d.getElementById('request-draft-note').hidden, false);
+  assert.equal(second.calls.length, 0);
+});
