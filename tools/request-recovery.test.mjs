@@ -81,6 +81,27 @@ test('an offline failure keeps all fields and a manual retry reuses the request 
   assert.equal(x.field('done').hidden, false);
 });
 
+test('browsers without randomUUID can submit and retry one logical request', async t => {
+  let attempts = 0;
+  const x = setup(t, () => {
+    if (++attempts === 1) throw new Error('synthetic connection loss');
+    return reply();
+  });
+  Object.defineProperty(x.w.crypto, 'randomUUID', {value: undefined});
+  x.fill();
+  x.send();
+  await settle();
+  assert.equal(x.calls.length, 1);
+  assert.match(x.calls[0].headers['Idempotency-Key'], /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.equal(x.field('submit').textContent, 'Retry request');
+  x.send();
+  await settle();
+  assert.equal(x.calls.length, 2);
+  assert.deepEqual(x.calls[1].body, x.calls[0].body);
+  assert.equal(x.calls[1].headers['Idempotency-Key'], x.calls[0].headers['Idempotency-Key']);
+  assert.equal(x.field('done').hidden, false);
+});
+
 test('a stale browser offline flag cannot block a reachable receiver', async t => {
   const x = setup(t); x.fill();
   Object.defineProperty(x.w.navigator, 'onLine', {configurable: true, value: false});
