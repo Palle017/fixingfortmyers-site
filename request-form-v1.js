@@ -203,7 +203,7 @@
         /^[A-Za-z0-9-]{1,128}$/.test(prior.key) && typeof prior.submitted_at === 'string' &&
         prior.fingerprint === JSON.stringify(payload())) {
       savedAttempt = {fingerprint: prior.fingerprint, key: prior.key, submitted_at: prior.submitted_at};
-      attempt = {fingerprint: prior.fingerprint, key: prior.key, data: {...payload(), submitted_at: prior.submitted_at}};
+      attempt = {fingerprint: prior.fingerprint, key: prior.key, restored:true, data: {...payload(), submitted_at: prior.submitted_at}};
       submit.textContent = 'Retry request';
     }
     if (restored) showDraftNote();
@@ -305,6 +305,14 @@
     savedAttempt = {fingerprint, key: attempt.key, submitted_at: attempt.data.submitted_at};
     saveDraftBeforeSend();
     const current = attempt;
+    if (!current.attributed) {
+      current.attributed = true;
+      try {
+        const source = window.PT_REQUEST_ATTRIBUTION?.(current.key, current.restored);
+        if (source?.channel) current.data.channel = source.channel;
+        if (source?.gclid) current.data.gclid = source.gclid;
+      } catch (_) { /* Attribution never blocks a callback or changes its retry key. */ }
+    }
     if (!endpoint) {
       status.textContent = 'Online requests are temporarily unavailable. Your details are still here. Please try again or call (239) 397-2048.';
       submit.textContent = 'Retry request';
