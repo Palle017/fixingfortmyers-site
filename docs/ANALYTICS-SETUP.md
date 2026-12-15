@@ -26,9 +26,31 @@ The custom intake counter and Google Analytics are separate systems. A populated
   `sessionStorage` (`pt-metric-source-v1`). Internal navigation and a missing
   referrer preserve it; a new explicit campaign or external arrival replaces
   it. There is no custom visitor ID or persistent local-storage identifier.
-- Existing explicit UTM lead-channel handling remains separate and compatible.
-  Arbitrary UTM channel values never become analytics `lead_source`. Campaigns
-  not supported by the receiver's source list remain `other` there.
+- Saved callback attribution is separate. Both request forms send a fixed
+  `channel` along with the first private submission. The original request key
+  and the customer's fields still identify a retry. An unknown campaign is
+  `other`. Anonymous metrics and GA4 retain the broad `google` category.
+
+## Tracking a callback to a campaign
+
+| Incoming link | Saved channel |
+| --- | --- |
+| `?utm_source=google&utm_medium=organic&utm_campaign=gbp` | `gbp` |
+| Ordinary Google Search referrer or `?utm_source=google&utm_medium=organic` | `google_organic` |
+| `?utm_source=google&utm_medium=cpc&utm_content=rebuild` | `google_ads_rebuild` |
+| Recognized Google ad without an approved group | `google_ads` |
+
+Use a fixed `utm_content` for each Google Ads group. Allowed values are
+`engine`, `rebuild`, `replacement`, `programming`, `cooling` and `walnut`.
+A recognized `utm_campaign` is also accepted when content has no matching group.
+Campaign tags and referrers are attribution signals, not verified ad spend or
+customer identity. A new external source replaces the previous tab attribution.
+
+The browser removes `gclid` from the displayed URL before loading GA4 and
+Ahrefs. A validated Google click ID may accompany the private callback.
+It stays out of the persistent draft, usage reports and the dashboard handoff.
+No conversion upload is performed. A restored retry without the original tab
+source keeps the same request key and omits uncertain attribution.
 
 ## Finish GA4 in the owner's account
 
