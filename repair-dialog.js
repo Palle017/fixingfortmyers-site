@@ -25,6 +25,17 @@
     call.textContent = 'Call Tony';
     call.setAttribute('aria-label', 'Call Tony at ' + phone.textContent.trim());
     controls.append(call);
+    // The modal makes the page navigation inaccessible. Reuse its public SMS
+    // draft without copying any customer fields, campaign parameters or notes.
+    const sms = document.querySelector('.pt-layout-header a[href^="sms:"]')?.getAttribute('href');
+    if (sms && sms.split('?')[0] === phone.getAttribute('href').replace(/^tel:/, 'sms:')) {
+      const text = document.createElement('a');
+      text.className = 'repair-dialog__text';
+      text.href = sms;
+      text.textContent = 'Text Tony';
+      text.setAttribute('aria-label', 'Text Tony at ' + phone.textContent.trim());
+      controls.append(text);
+    }
   }
   controls.append(close);
   dialog.append(controls);

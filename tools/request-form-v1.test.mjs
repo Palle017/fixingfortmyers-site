@@ -149,6 +149,22 @@ test('mobile-typed and autofilled phone formats are accepted and sent canonical'
   }
 });
 
+test('copied phone punctuation reaches intake as canonical digits on both callback pages', async t=>{
+  for(const page of ['index.html','request-a-repair.html']){
+    for (const [typed, expected] of [['+1\u202f(239)\u00a0555\u20110100', '+12395550100'], ['239\u2013555\u20130100', '2395550100']]) {
+      const x=setup(t,{page}); x.fill();
+      x.enter('request-phone','239'); x.send(); await settle();
+      assert.equal(x.calls.length,0);
+      x.enter('request-phone',typed);
+      assert.equal(x.d.getElementById('request-phone-error').hidden,true);
+      x.send(); await settle();
+      assert.equal(x.calls.length,1);
+      assert.equal(x.calls[0].body.phone,expected);
+      assert.equal(x.d.getElementById('request-done').hidden,false);
+    }
+  }
+});
+
 test('valid submission sends exactly the v1 JSON contract and shows a saved receipt with a call action', async t=>{
   const x=setup(t),events=[];
   x.w.PT_TRACK=event=>events.push(event);
