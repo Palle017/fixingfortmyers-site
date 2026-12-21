@@ -9,6 +9,8 @@ const root = new URL('../', import.meta.url);
 const read = name => fs.readFileSync(new URL(name, root), 'utf8');
 
 const links = [
+  ['Brakes', 'Brake repair in Fort Myers', '/brake-repair-fort-myers'],
+  ['Diagnostics', 'Auto diagnostics in Fort Myers', '/auto-diagnostics-fort-myers'],
   ['Module Programming', 'Module programming in Fort Myers', '/module-programming-fort-myers'],
   ['Engine', 'Engine repair in Fort Myers', '/engine-repair-fort-myers'],
   ['Transmission', 'Transmission repair in Fort Myers', '/transmission-repair-fort-myers'],
@@ -18,7 +20,7 @@ const links = [
   ['Detailing', 'Car detailing in Fort Myers', '/detailing-fort-myers'],
 ];
 
-test('homepage keeps all seven service links after its primary repair request', () => {
+test('homepage keeps all nine service links after its primary repair request', () => {
   const html = read('index.html');
   assert.match(html, /<h1 id="home-title">Engine, Transmission &amp; Diesel Repair in Fort Myers<\/h1>\s*<p class="home-start__tagline">Car trouble has terrible timing\. Luckily, you’ve got Perfect Timing\.<\/p>/);
   const document = new JSDOM(html).window.document;

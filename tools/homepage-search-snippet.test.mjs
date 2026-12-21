@@ -5,10 +5,10 @@ import fs from 'node:fs';
 import {JSDOM} from 'jsdom';
 import { assertNoPrivateAddress } from './private-address.mjs';
 
-const DESCRIPTION = 'Auto repair & mechanic in Fort Myers, rated 4.8★. Car A/C, engine, transmission, diesel, suspension & electrical. Fast replies: call (239) 397-2048.';
-const REQUIRED = ['Fort Myers', '4.8', 'A/C', 'engine', 'transmission', 'diesel', 'suspension', 'electrical', '(239) 397-2048'];
+const DESCRIPTION = 'Auto repair in Fort Myers, rated 4.8★. OEM diagnostics for A/C, engine, transmission, diesel, suspension and electrical work. Call (239) 397-2048.';
+const REQUIRED = ['OEM diagnostics', 'Fort Myers', '4.8', 'A/C', 'engine', 'transmission', 'diesel', 'suspension', 'electrical', '(239) 397-2048'];
 
-test('homepage search snippet leads with fast replies, services, 4.8 rating, and phone', () => {
+test('homepage search snippet describes OEM diagnostics, services, rating and phone', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const document = new JSDOM(html).window.document;
   const descriptions = [

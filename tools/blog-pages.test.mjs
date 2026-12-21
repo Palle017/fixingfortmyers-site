@@ -15,8 +15,8 @@ const INDEX_DESC = 'Repair notes from Tony at Perfect Timing Auto Repair in Fort
 const POST_TITLE = 'Sample repair note | Perfect Timing';
 const POST_DESC = 'Sample repair note from Tony at Perfect Timing Auto Repair in Fort Myers. Call (239) 397-2048.';
 const NOTE_SLUG = 'brake-job-cost-fort-myers';
-const NOTE_TITLE = 'What affects brake job cost in Fort Myers | Perfect Timing';
-const NOTE_DESC = 'What affects a brake job in Fort Myers: pads, rotors, calipers, fluid, vehicle type, parts, and how long the work was put off. Call (239) 397-2048.';
+const NOTE_TITLE = 'Brake Job Cost in Fort Myers | Pads vs. Pads and Rotors';
+const NOTE_DESC = 'Compare brake pads vs. pads and rotors in Fort Myers. Check the axle, labor and caliper costs. Bring a written estimate for a free review.';
 
 const documentOf = file => new JSDOM(read(file)).window.document;
 const ld = html => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(match => JSON.parse(match[1]));
@@ -128,7 +128,7 @@ test('published brake-cost note matches its snippet, date, and related services'
   assert.equal(document.querySelector('meta[property="og:type"]').getAttribute('content'), 'article');
   assert.equal(document.querySelector('link[rel="canonical"]').getAttribute('href'), `${SITE}/blog/${NOTE_SLUG}`);
   assert.equal(document.querySelector('meta[property="og:url"]').getAttribute('content'), `${SITE}/blog/${NOTE_SLUG}`);
-  assert.equal(document.querySelector('h1').textContent, 'What affects brake job cost in Fort Myers');
+  assert.equal(document.querySelector('h1').textContent, 'What does a brake job cost in Fort Myers?');
   assert.equal(document.querySelector('time').getAttribute('datetime'), '2026-10-30');
   const related = [...document.querySelectorAll('.blog-related a')].map(anchor => anchor.getAttribute('href'));
   assert.deepEqual(related, ['/brake-repair-fort-myers', '/suspension-steering-repair-fort-myers', '/auto-diagnostics-fort-myers']);
@@ -137,7 +137,7 @@ test('published brake-cost note matches its snippet, date, and related services'
   assert.equal(article.headline, NOTE_TITLE);
   assert.equal(article.description, NOTE_DESC);
   assert.equal(article.datePublished, '2026-10-30');
-  assert.equal(article.dateModified, '2026-10-30');
+  assert.equal(article.dateModified, '2026-12-21');
   assert.equal(article.mainEntityOfPage, `${SITE}/blog/${NOTE_SLUG}`);
   assert.equal(article.author.name, 'Tony');
   assert.equal(article.publisher.name, 'Perfect Timing Auto Repair');
@@ -161,14 +161,16 @@ test('blog snippets and JSON-LD stay inside the caps and out of the banned words
   }
 });
 
-test('every blog page closes with Call, Text, and Request a repair', () => {
+test('every blog page closes with Call, Text, and a service-aware repair request', () => {
   for (const file of blogFiles) {
     const document = documentOf(`blog/${file}`);
     const actions = [...document.querySelectorAll('.blog-cta .guide-actions a')];
     assert.deepEqual(actions.map(anchor => [anchor.textContent.trim(), anchor.getAttribute('href'), anchor.className]), [
       ['Call', 'tel:+12393972048', 'btn btn--primary'],
       ['Text', 'sms:+12393972048?&body=Hi%20Tony%2C%20I%27d%20like%20help%20with%20my%20vehicle%3A%20', 'btn btn--outline'],
-      ['Request a repair', '/request-a-repair', 'btn btn--outline'],
+      file === NOTE_SLUG + '.html'
+        ? ['Request a brake estimate', '/request-a-repair?service=brakes', 'btn btn--outline']
+        : ['Request a repair', '/request-a-repair', 'btn btn--outline'],
     ], file);
     assert.match(read(`blog/${file}`), /<script src="\/site\.js/);
   }

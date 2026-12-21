@@ -175,3 +175,19 @@ body.layout-preview{--layout-blue:#72ceff;--layout-line:#263b4d}
 /* Keyword H1 with the Perfect Timing slogan as a visible tagline underneath. */
 .layout-hero .home-start__tagline{margin:-6px 0 14px;color:var(--layout-blue,#72ceff);font-size:20px;font-weight:700;line-height:1.35}
 @media (max-width:760px){.layout-hero .home-start__intro h1{font-size:38px}.layout-hero .home-start__tagline{font-size:18px}}
+.layout-hero .home-callback{margin:22px 0 24px}
+.home-callback #callback-basics{font-size:16px;line-height:1.4;font-weight:600;color:#fff}
+.layout-hero .home-callback .home-start__actions{margin:10px 0 8px}
+.layout-hero .home-callback .home-start__next-step{color:#e2edf7;line-height:1.45}
+@media(max-width:640px){
+ .layout-hero .home-callback .home-start__actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+ .layout-hero .home-callback .btn--primary{grid-column:1/-1;min-height:52px;font-size:17px}
+ .layout-hero .home-callback .home-start__schedule-link{justify-content:center;text-align:center;min-height:44px;font-size:16px}
+ .layout-hero .home-callback .home-start__next-step{font-size:14px;max-width:none}
+}
+
+/* Keep the two repair locations and the most common symptom choices visible. */
+.layout-hero .layout-hero-availability a{color:#a8ddff;text-decoration:underline;text-underline-offset:3px}
+.layout-hero .layout-hero-availability{max-width:55ch;line-height:1.5}
+@media(min-width:1000px){.layout-symptom-options{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(min-width:761px) and (max-width:999px){.layout-symptom-options{grid-template-columns:repeat(2,minmax(0,1fr))}}

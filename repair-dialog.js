@@ -17,6 +17,15 @@
   close.type = 'button';
   close.className = 'repair-dialog__close';
   close.textContent = 'Close form';
+  const phone = form.querySelector('.request-phone-footer a[href^="tel:"]');
+  if (phone) {
+    const call = document.createElement('a');
+    call.className = 'repair-dialog__call';
+    call.href = phone.href;
+    call.textContent = 'Call Tony';
+    call.setAttribute('aria-label', 'Call Tony at ' + phone.textContent.trim());
+    controls.append(call);
+  }
   controls.append(close);
   dialog.append(controls);
   document.body.append(dialog);

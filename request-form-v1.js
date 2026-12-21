@@ -23,16 +23,54 @@
   const offer = document.getElementById('request-oil-offer');
   if (offer) offer.hidden = new URLSearchParams(location.search).get('offer') !== 'liquimoly-labor50';
   // Known service keys stay canonical. Anything else must already be a short plain string.
-  const knownServices = new Set(['ac','battery','brakes','cooling','detailing','diagnostics','diesel','electrical','engine','injector','maintenance','no-start','programming','transmission','walnut']);
+  const serviceLabels = {
+    ac:'A/C repair', battery:'Battery', brakes:'Brakes', cooling:'Cooling system',
+    detailing:'Detailing', diagnostics:'Diagnostics or general repair', diesel:'Diesel repair',
+    electrical:'Electrical repair', engine:'Engine repair', injector:'Injector cleaning',
+    maintenance:'Oil change or maintenance', 'no-start':'No-start diagnosis',
+    programming:'Module programming · ECU, PCM or TCM', transmission:'Transmission repair',
+    walnut:'Walnut blasting'
+  };
   const serviceValue = raw => {
     const trimmed = String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().replace(/\s+/g, ' ').slice(0, 80);
     if (!trimmed) return '';
     const key = trimmed.toLowerCase();
-    if (knownServices.has(key)) return key;
+    if (Object.hasOwn(serviceLabels, key)) return key;
     return /^[A-Za-z0-9][A-Za-z0-9 .,&/+'-]*$/.test(trimmed) ? trimmed : '';
   };
   const serviceField = $('request-service');
   if (serviceField) serviceField.value = serviceValue(new URLSearchParams(location.search).get('service'));
+  // Display only a fixed label. Never echo query text or replace a customer's notes.
+  const serviceLabel = $('request-service-label');
+  const summary = $('request-options')?.querySelector('summary');
+  const notesLabel = form.querySelector('label[for="request-notes"]');
+  const notesHelp = $('request-notes-help');
+  const defaultCopy = [summary, notesLabel, notesHelp].map(node => node?.textContent);
+  const renderService = () => {
+    const key = serviceField?.value;
+    const label = Object.hasOwn(serviceLabels, key) ? serviceLabels[key] : '';
+    if (serviceLabel) {
+      serviceLabel.textContent = label ? 'Service · ' + label : '';
+      serviceLabel.hidden = !label;
+    }
+    const copy = key === 'programming' ? [
+      'Add a part number, fault code or callback time (optional)',
+      'Part number, fault code or symptoms (optional)',
+      'If you know, tell Tony whether the module is new or used and what happened after installation.'
+    ] : key === 'brakes' ? [
+      'Add brake symptoms, a quote or callback time (optional)',
+      'Which brakes or symptoms? (optional)',
+      'Front or rear if known. Mention any noise, vibration, warning lights or parts on a written estimate.'
+    ] : key === 'diagnostics' ? [
+      'Add symptoms, fault codes or callback time (optional)',
+      'Symptoms, code or suggested repair (optional)',
+      'Tell Tony what happened first and what has already been tried. Leave out private chat links and account details.'
+    ] : defaultCopy;
+    if (summary) summary.textContent = copy[0];
+    if (notesLabel) notesLabel.textContent = copy[1];
+    if (notesHelp) notesHelp.textContent = copy[2];
+  };
+  serviceField?.addEventListener('pt:service', renderService);
   const notesValue = () => {
     const text = String($('request-notes')?.value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, 2000);
     return text || null;
@@ -146,6 +184,7 @@
       clear.addEventListener('click', () => {
         for (const id of Object.values(draftFields)) if ($(id)) $(id).value = '';
         if (serviceField) serviceField.value = serviceValue(new URLSearchParams(location.search).get('service'));
+        renderService();
         const asap = form.querySelector('#callback-asap');
         if (asap) asap.checked = true;
         const at = $('request-callback-at');
@@ -203,7 +242,7 @@
         /^[A-Za-z0-9-]{1,128}$/.test(prior.key) && typeof prior.submitted_at === 'string' &&
         prior.fingerprint === JSON.stringify(payload())) {
       savedAttempt = {fingerprint: prior.fingerprint, key: prior.key, submitted_at: prior.submitted_at};
-      attempt = {fingerprint: prior.fingerprint, key: prior.key, data: {...payload(), submitted_at: prior.submitted_at}};
+      attempt = {fingerprint: prior.fingerprint, key: prior.key, restored:true, data: {...payload(), submitted_at: prior.submitted_at}};
       submit.textContent = 'Retry request';
     }
     if (restored) showDraftNote();
@@ -228,7 +267,11 @@
     };
   };
   const track = event => {
-    try { window.PT_TRACK?.(event, {placement:'form'}); }
+    const params = {placement:'form'};
+    if (serviceField?.value === 'programming') params.service = 'Module programming';
+    if (serviceField?.value === 'brakes') params.service = 'Brakes';
+    if (serviceField?.value === 'diagnostics') params.service = 'Diagnosis / not sure yet';
+    try { window.PT_TRACK?.(event, params); }
     catch (_) { /* Optional analytics must never block a request or its receipt. */ }
   };
   let formStartSent = false;
@@ -309,6 +352,14 @@
     savedAttempt = {fingerprint, key: attempt.key, submitted_at: attempt.data.submitted_at};
     saveDraftBeforeSend();
     const current = attempt;
+    if (!current.attributed) {
+      current.attributed = true;
+      try {
+        const source = window.PT_REQUEST_ATTRIBUTION?.(current.key, current.restored);
+        if (source?.channel) current.data.channel = source.channel;
+        if (source?.gclid) current.data.gclid = source.gclid;
+      } catch (_) { /* Attribution never blocks a callback or changes its retry key. */ }
+    }
     if (!endpoint) {
       status.textContent = 'Online requests are temporarily unavailable. Your details are still here. Please try again or call (239) 397-2048.';
       submit.textContent = 'Retry request';
@@ -374,4 +425,5 @@
   }
   // Restore after the readiness check so a draft is only offered on a usable form.
   if (!form.hidden) restoreDraft();
+  renderService();
 })();
