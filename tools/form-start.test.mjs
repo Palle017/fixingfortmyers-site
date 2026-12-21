@@ -57,12 +57,11 @@ test('first form interaction sends form_start and form_started once per page loa
   }
 });
 
-test('request-form-v1.js cache tag was bumped with the form-start fix', () => {
+test('both callback pages load the current form controls and contact links', () => {
   const html = read('request-a-repair.html') + read('index.html');
-  for (const file of ['site.js','repair-dialog.js']) {
-    assert.equal(html.split('/' + file + '?v=20261221-callback').length - 1, 2, file);
-  }
-  for (const file of ['request-form-v1.js','request-form-v1.css','my-garage-config.js']) {
-    assert.equal(html.split('/' + file + '?v=20261221-garage').length - 1, 2, file);
+  assert.equal(html.split('/site.js?v=20261221-callback').length - 1, 2);
+  assert.equal(html.split('/my-garage-config.js?v=20261221-garage').length - 1, 2);
+  for (const file of ['repair-dialog.js','request-form-v1.js','request-form-v1.css']) {
+    assert.equal(html.split('/' + file + '?v=20261221-contact').length - 1, 2, file);
   }
 });

@@ -43,6 +43,25 @@ test('repair action opens the same form, then closing restores it and returns fo
   assert.equal(d.activeElement, opener);
   assert.deepEqual(calls, []);
 });
+for (const page of ['index.html', 'request-a-repair.html']) test(page + ': the open form keeps Call, Text and Close together without sharing form data', t => {
+  const {d, click, calls} = setup(t, {page, url:'https://preview.invalid/?service=brakes&name=PRIVATE#contact'});
+  const dialog = d.getElementById('repair-request-dialog');
+  const controls = dialog.querySelector('.repair-dialog__controls');
+  assert.ok(dialog.open);
+  assert.deepEqual([...controls.children].map(el => el.textContent), ['Call Tony', 'Text Tony', 'Close form']);
+  const sms = controls.querySelector('a[href^="sms:"]');
+  const original = d.querySelector('.pt-layout-header a[href^="sms:"]');
+  assert.equal(sms.getAttribute('href'), original.getAttribute('href'));
+  assert.equal(sms.getAttribute('href').split('?')[0], controls.querySelector('a[href^="tel:"]').href.replace('tel:', 'sms:'));
+  d.getElementById('request-notes').value = 'PRIVATE';
+  click(controls.querySelector('button'));
+  click(d.querySelector('.home-start__actions .btn--primary, .request-page__open'));
+  assert.equal(dialog.querySelectorAll('.repair-dialog__controls a[href^="sms:"]').length, 1);
+  assert.doesNotMatch(sms.href, /PRIVATE|brakes/);
+  assert.equal(d.getElementById('request-notes').value, 'PRIVATE');
+  assert.deepEqual(calls, []);
+});
+
 test('close and reopen preserve unsent vehicle, VIN and callback choice', t => {
   const {d, click, calls} = setup(t);
   const opener = d.querySelector('.home-start__actions .btn--primary');
