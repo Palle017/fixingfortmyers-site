@@ -53,10 +53,22 @@
       serviceLabel.textContent = label ? 'Service · ' + label : '';
       serviceLabel.hidden = !label;
     }
-    const programming = key === 'programming';
-    if (summary) summary.textContent = programming ? 'Add a part number, fault code or callback time (optional)' : defaultCopy[0];
-    if (notesLabel) notesLabel.textContent = programming ? 'Part number, fault code or symptoms (optional)' : defaultCopy[1];
-    if (notesHelp) notesHelp.textContent = programming ? 'If you know, tell Tony whether the module is new or used and what happened after installation.' : defaultCopy[2];
+    const copy = key === 'programming' ? [
+      'Add a part number, fault code or callback time (optional)',
+      'Part number, fault code or symptoms (optional)',
+      'If you know, tell Tony whether the module is new or used and what happened after installation.'
+    ] : key === 'brakes' ? [
+      'Add brake symptoms, a quote or callback time (optional)',
+      'Which brakes or symptoms? (optional)',
+      'Front or rear if known. Mention any noise, vibration, warning lights or parts on a written estimate.'
+    ] : key === 'diagnostics' ? [
+      'Add symptoms, fault codes or callback time (optional)',
+      'Symptoms, code or suggested repair (optional)',
+      'Tell Tony what happened first and what has already been tried. Leave out private chat links and account details.'
+    ] : defaultCopy;
+    if (summary) summary.textContent = copy[0];
+    if (notesLabel) notesLabel.textContent = copy[1];
+    if (notesHelp) notesHelp.textContent = copy[2];
   };
   serviceField?.addEventListener('pt:service', renderService);
   const notesValue = () => {
@@ -257,6 +269,8 @@
   const track = event => {
     const params = {placement:'form'};
     if (serviceField?.value === 'programming') params.service = 'Module programming';
+    if (serviceField?.value === 'brakes') params.service = 'Brakes';
+    if (serviceField?.value === 'diagnostics') params.service = 'Diagnosis / not sure yet';
     try { window.PT_TRACK?.(event, params); }
     catch (_) { /* Optional analytics must never block a request or its receipt. */ }
   };

@@ -143,6 +143,10 @@ test('in-page service changes update the visible label without overwriting notes
   assert.match(notes.labels[0].textContent,/Part number/);
   x.apply('brakes');
   assert.match(label.textContent,/Brakes/);
+  assert.match(notes.labels[0].textContent,/brakes/);
+  x.apply('diagnostics');
+  assert.match(notes.labels[0].textContent,/suggested repair/);
+  x.apply('engine');
   assert.equal(notes.labels[0].textContent,original);
   assert.equal(notes.value,'Synthetic notes');
   assert.equal(x.calls.length,0);

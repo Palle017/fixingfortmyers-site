@@ -7,7 +7,7 @@ import { assertNoPrivateAddress } from './private-address.mjs';
 
 const FILE = 'engine-repair-fort-myers.html';
 const TITLE = "Engine Repair in Fort Myers, FL | Perfect Timing";
-const DESCRIPTION = "Engine repair in Fort Myers, rated 4.8★. Misfires, overheating and engine rebuild options explained. Fast replies: call (239) 397-2048.";
+const DESCRIPTION = "Engine repair in Fort Myers, rated 4.8★. Told you need a new engine? Tony checks the cause and compares repair, rebuild and replacement. Call (239) 397-2048.";
 const BANNED = [/shop/i, /mobile/i, /pickup/i, /by appointment/i, /24\/7/];
 
 test('engine page search snippet is consistent, capped, and free of banned wording', () => {
@@ -31,7 +31,7 @@ test('engine page search snippet is consistent, capped, and free of banned wordi
     assert.equal(description, DESCRIPTION);
     assert.ok([...description].length <= 160, `description is ${[...description].length} characters`);
     assert.ok(description.includes('rated 4.8★'));
-    assert.ok(description.endsWith('Fast replies: call (239) 397-2048.'));
+    assert.ok(description.endsWith('Call (239) 397-2048.'));
   }
   for (const text of [...titles, ...descriptions]) { for (const word of BANNED) assert.doesNotMatch(text, word); assertNoPrivateAddress(assert, text); }
 });
