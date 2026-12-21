@@ -8,7 +8,15 @@ import {JSDOM} from 'jsdom';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const text=node=>node?.textContent.replace(/\s+/g,' ').trim()||'';
-const coreIds=['request-vehicle','request-details','request-name','request-phone'];
+const coreIds=['request-name','request-phone','request-vehicle'];
+const pageNames = () => ['', 'blog/'].flatMap(dir => fs.readdirSync(path.join(root,dir))
+  .filter(name => name.endsWith('.html') && !name.startsWith('googlefc')).map(file => dir + file));
+const withText = new Set([
+  'walnut-blasting-fort-myers','ac-repair-fort-myers','check-engine-light-diagnosis-fort-myers',
+  'auto-repair-alva-buckingham','auto-repair-bonita-springs','auto-repair-estero-san-carlos-park',
+  'auto-repair-fort-myers-beach-iona','auto-repair-pine-island','engine-repair-cape-coral',
+  'transmission-repair-cape-coral','diesel-repair-lehigh-acres',
+].map(slug=>slug+'.html'));
 
 export function checkCleanPage(name,html){
   const dom=new JSDOM(html),d=dom.window.document;
@@ -23,14 +31,14 @@ export function checkCleanPage(name,html){
       assert.equal(hero.querySelectorAll('.service-proof-list li').length,processPoints,`${name}: concise service process points`);
       assert.ok(text(hero.querySelector('.service-hero__desc')),`${name}: keep a useful service description`);
       const actions=[...hero.querySelectorAll('.service-hero__actions a')];
-      const textBesideCall=name==='walnut-blasting-fort-myers.html'||name==='ac-repair-fort-myers.html'||name==='check-engine-light-diagnosis-fort-myers.html'?'Text Tony':name==='no-start-diagnosis-fort-myers.html'?'Text the shop':'';
+      const textBesideCall=withText.has(name)?'Text Tony':name==='no-start-diagnosis-fort-myers.html'?'Text the shop':'';
       assert.equal(actions.length,textBesideCall?3:2,`${name}: ${textBesideCall?'request, call, and text':'two service actions'}`);
-      const requestLabel=name==='oil-change-fort-myers.html'?'Request an oil change':
+      const requestLabel=name==='oil-change-fort-myers.html'?'Request the labor discount and oil quote':
         name==='module-programming-fort-myers.html'?'Check my module':
         name==='brake-repair-fort-myers.html'?'Request a brake estimate':
         name==='auto-diagnostics-fort-myers.html'?'Request a diagnosis':'Request Repair';
       assert.equal(text(actions[0]),requestLabel,`${name}: service request is the first action`);
-      assert.match(text(actions[1]),/^Call(?: [\u2014-] AI intake| \(239\) 397-2048| the shop \(239\) 397-2048)?$/,`${name}: clear alternative call label`);
+      assert.match(text(actions[1]),/^Call(?: [\u2014-] AI intake| \(239\) 397-2048| (?:the shop|Tony) \(239\) 397-2048)?$/,`${name}: clear alternative call label`);
       assert.equal(actions[1].getAttribute('href'),'tel:+12393972048',`${name}: published call number`);
       if(textBesideCall){
         assert.equal(text(actions[2]),textBesideCall,`${name}: text action beside call`);
@@ -50,74 +58,58 @@ export function checkCleanPage(name,html){
       assert.ok(actions.length>=2,`${name}: Call/Text CTAs present`);
       assert.ok(actions.some(a=>a.getAttribute('href')==='tel:+12393972048'),`${name}: published call number`);
       if(name==='workshop.html')assert.ok(actions.some(a=>a.getAttribute('href')==='sms:+12393972048?&body=Hi%20Tony%2C%20I%27d%20like%20help%20with%20my%20vehicle%3A%20'),`${name}: published text number`);
-      else assert.ok(actions.some(a=>a.getAttribute('href').endsWith('#contact')),`${name}: photo-based service request`);
+      else assert.ok(actions.some(a=>a.getAttribute('href')==='/request-a-repair?service=detailing'),`${name}: photo-based service request`);
     }
     const bar=d.querySelector('.mobile-contact-bar');
     if(bar&&name!=='careers.html'){
       const actions=[...bar.querySelectorAll('a,button')];
       assert.equal(actions.length,2,`${name}: two mobile contact actions`);
-      const labels=actions.map(text);
+      assert.deepEqual(actions.map(text),['Call Tony','Request a repair'],name+': consistent mobile actions');
+      assert.equal(actions[0].getAttribute('href'),'tel:+12393972048',name+': mobile call number');
+      const href=actions[1].getAttribute('href');
+      const dedicatedRequest={'diesel-repair-fort-myers.html':'diesel','ac-repair-fort-myers.html':'ac','transmission-repair-fort-myers.html':'transmission','no-start-diagnosis-fort-myers.html':'no-start','engine-repair-fort-myers.html':'engine','check-engine-light-diagnosis-fort-myers.html':'diagnostics','module-programming-fort-myers.html':'programming','auto-diagnostics-fort-myers.html':'diagnostics','brake-repair-fort-myers.html':'brakes','blog/brake-job-cost-fort-myers.html':'brakes'};
       if(name==='index.html'){
-        assert.deepEqual(labels,['Request a repair','Call'],`${name}: intake is the first mobile action`);
-        assert.equal(actions[0].getAttribute('href'),'#contact',`${name}: mobile intake opens the form`);
-        assert.equal(actions[1].getAttribute('href'),'tel:+12393972048',`${name}: mobile call number`);
-        assert.ok(d.querySelector('.home-start__intro a[href="sms:+12393972048?&body=Hi%20Tony%2C%20I%27d%20like%20help%20with%20my%20vehicle%3A%20"]'),`${name}: direct text-app option remains in the introduction`);
-      } else if(name==='workshop.html'){
-        assert.deepEqual(labels,['Call','Text'],`${name}: Call/Text sticky for engine-transmission positioning`);
-        assert.equal(actions[0].getAttribute('href'),'tel:+12393972048',`${name}: mobile call number`);
-        assert.equal(actions[1].getAttribute('href'),'sms:+12393972048?&body=Hi%20Tony%2C%20I%27d%20like%20help%20with%20my%20vehicle%3A%20',`${name}: mobile text number`);
+        assert.equal(href,'#contact',name+': mobile intake opens the form');
+        assert.ok(d.querySelector('.home-start__intro a[href="sms:+12393972048?&body=Hi%20Tony%2C%20I%27d%20like%20help%20with%20my%20vehicle%3A%20"]'),name+': direct text option remains available');
+      } else if(dedicatedRequest[name]){
+        assert.equal(href,'/request-a-repair?service='+dedicatedRequest[name],name+': mobile request keeps the service');
       } else {
-        assert.equal(labels[0],'Request a repair',`${name}: consistent mobile request`);
-        assert.match(labels[1],/^Call(?: [\u2014-] AI intake| \(239\) 397-2048)?$/,`${name}: consistent mobile call`);
-        assert.equal(actions[1].getAttribute('href'),'tel:+12393972048',`${name}: mobile call number`);
-        const requestHref=actions[0].getAttribute('href');
-        const dedicatedRequest={'diesel-repair-fort-myers.html':'diesel','ac-repair-fort-myers.html':'ac','transmission-repair-fort-myers.html':'transmission','no-start-diagnosis-fort-myers.html':'no-start','engine-repair-fort-myers.html':'engine','check-engine-light-diagnosis-fort-myers.html':'diagnostics'};
-        if(dedicatedRequest[name])assert.equal(requestHref,`/request-a-repair?service=${dedicatedRequest[name]}`,`${name}: mobile request opens the repair form`);
-        else assert.ok(requestHref.endsWith('#contact'),`${name}: request opens the form`);
+        assert.match(href,/^\/(?:#contact|request-a-repair(?:\?service=[a-z-]+)?)$/,name+': request opens a repair form');
+        const heroLink=hero?.querySelector('.service-hero__actions a[href^="/request-a-repair?service="]');
+        if(heroLink)assert.equal(href,heroLink.getAttribute('href').split('&')[0],name+': sticky and hero services agree');
       }
     }
     const form=d.getElementById('bookingForm');
+    if(['index.html','request-a-repair.html'].includes(name))assert.ok(form,name+': callback form is present');
     if(form){
       for(const id of coreIds){
         const field=d.getElementById(id);
         assert.ok(field&&form.contains(field),`${name}: missing ${id}`);
-        assert.ok(!field.closest('details,[hidden]'),`${name}: ${id} stays available without expanding more details`);
+        assert.ok(!field.closest('details') && (!field.closest('[hidden]') || field.closest('[hidden]')===form),`${name}: ${id} stays available without expanding more details`);
         assert.ok(d.querySelector(`label[for="${id}"]`),`${name}: ${id} has a visible label`);
       }
       assert.equal(d.getElementById('request-phone').type,'tel',`${name}: phone keyboard`);
       assert.ok(d.getElementById('request-phone').required,`${name}: collect a callback number`);
-      assert.ok(d.getElementById('request-details').required,`${name}: collect the problem`);
+      assert.deepEqual([...form.querySelectorAll('[required]')].map(f=>f.id),coreIds,name+': three callback fields required');
       const service=d.getElementById('request-service');
       assert.ok(service&&form.contains(service)&&(service.type==='hidden'||service.closest('[hidden],details')),`${name}: service is optional or inferred, not another first-screen question`);
       assert.ok(!service.required,`${name}: a customer need not diagnose the service required`);
-      const city=d.getElementById('request-city');
-      assert.ok(city&&form.contains(city)&&city.closest('details'),`${name}: city/ZIP stays in optional details`);
-      assert.ok(!city.required,`${name}: the short form can be sent without city/ZIP`);
-      assert.match(text(d.querySelector('label[for="request-city"]')),/city or ZIP/i,`${name}: city/ZIP label`);
-      assert.ok(d.getElementById('request-use-my-location'),`${name}: optional Use my location control`);
-      assert.ok(d.getElementById('request-latitude')?.type==='hidden'&&d.getElementById('request-longitude')?.type==='hidden'&&d.getElementById('request-maps-link')?.type==='hidden',`${name}: sender pin uses hidden fields`);
-      for(const id of ['request-starts','request-stranded','request-media']){
+      const optional=form.querySelector('details#request-options');
+      assert.ok(optional && !optional.open,name+': details start collapsed');
+      assert.match(text(optional.querySelector('summary')),/callback time.*optional/i,name+': explain optional timing');
+      for(const id of ['request-notes','request-vin','request-callback-at']){
         const field=d.getElementById(id);
-        assert.ok(field&&field.closest('details'),`${name}: ${id} belongs in optional details`);
-        assert.ok(!field.required,`${name}: ${id} is optional`);
-        assert.equal(field.closest('details').open,false,`${name}: optional details start collapsed`);
+        assert.ok(field && optional.contains(field) && !field.required,name+': optional field '+id);
+        assert.ok(field.labels?.length,name+': label for '+id);
       }
-      const optional=d.getElementById('request-stranded').closest('details');
-      assert.match(text(optional.querySelector('summary')),/more details.*optional/i,`${name}: optional expansion label`);
-      assert.match(text(d.getElementById('request-submit')),/^(?:Request Repair|Request a repair|Send repair request|Send repair details|Get My Repair Plan)$/,`${name}: clear submit label`);
+      assert.deepEqual([...optional.querySelectorAll('input[name="callback_preference"]')].map(x=>x.value),
+        ['asap','today','tomorrow','next_week','specific'],name+': callback choices');
+      assert.equal(optional.querySelector('input[name="callback_preference"]:checked')?.value,'asap',name+': default callback');
+      assert.equal(text(form.querySelector('button#request-submit[type="submit"]')),'Send request',name+': clear submit label');
+      assert.match(text(d.getElementById('request-review-note')),/morning call list.*depends on availability/i,name+': callback expectations');
       if(name==='index.html'){
-        const picker=d.querySelector('.hero-appointment');
-        assert.ok(picker,'index.html: show a date and time appointment picker');
-        assert.equal(picker.querySelector('input[type="date"]')?.id,'hero-appointment-date');
-        assert.equal(picker.querySelector('input#hero-appointment-time')?.id,'hero-appointment-time');
-        assert.equal(picker.querySelector('#hero-appointment-continue')?.getAttribute('href'),'#contact');
-        assert.match(text(picker),/Tony verbally confirms by phone/i,'Do not promise unverified appointment availability');
-        assert.equal(d.querySelectorAll('.home-start__actions .btn').length,0,'No duplicate hero buttons');
-        assert.match(text(d.getElementById('request-instructions')),/reviews your request and calls you back/,`${name}: explain what happens after a request`);
-        const aiHelp=d.querySelector('.request-ai-help');
-        assert.ok(aiHelp&&aiHelp.tagName==='DETAILS'&&!aiHelp.open,`${name}: optional AI help stays discreet`);
-        assert.match(text(aiHelp),/If your browser’s AI assistant supports this form/,`${name}: AI assistance is conditional on browser support`);
-        assert.match(text(aiHelp),/Review the details[\s\S]*Nothing is sent automatically/,`${name}: customer reviews and sends`);
+        assert.ok(d.querySelector('.home-start__actions .btn[href="#contact"]'),name+': hero callback link');
+        assert.match(text(d.getElementById('callback-window')),/Tony confirms appointments by phone/i,name+': appointment expectations');
       }
       assert.equal(d.querySelectorAll('section#new-shop,section#big-jobs,section#same-day-service').length,0,`${name}: consolidate repeated homepage callout sections`);
     }
@@ -126,7 +118,7 @@ export function checkCleanPage(name,html){
 }
 
 export function checkLocalLinks(){
-  const pages=new Map(fs.readdirSync(root).filter(name=>name.endsWith('.html')).map(name=>[name,new JSDOM(fs.readFileSync(path.join(root,name),'utf8'))]));
+  const pages=new Map(pageNames().map(name=>[name,new JSDOM(fs.readFileSync(path.join(root,name),'utf8'))]));
   let links=0;
   try {
     for(const [name,dom] of pages){
@@ -134,7 +126,8 @@ export function checkLocalLinks(){
         const href=anchor.getAttribute('href');
         if(!href||/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(href))continue;
         const url=new URL(href,`https://local.invalid/${name==='index.html'?'':name}`);
-        let target=decodeURIComponent(url.pathname).replace(/^\//,'')||'index.html';
+        let target=decodeURIComponent(url.pathname).replace(/^\//,'');
+        if(!target||target.endsWith('/'))target+='index.html';
         if(!path.extname(target))target+='.html';
         assert.ok(fs.existsSync(path.join(root,target)),`${name}: missing link ${href}`);
         if(url.hash&&pages.has(target))assert.ok(pages.get(target).window.document.getElementById(decodeURIComponent(url.hash.slice(1))),`${name}: missing fragment ${href}`);
@@ -147,7 +140,7 @@ export function checkLocalLinks(){
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){
   const pages=[],failures=[];
-  for(const name of fs.readdirSync(root).filter(name=>name.endsWith('.html'))){
+  for(const name of pageNames()){
     try { pages.push(checkCleanPage(name,fs.readFileSync(path.join(root,name),'utf8'))); }
     catch(error){failures.push(error.message);}
   }

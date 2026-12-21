@@ -25,7 +25,7 @@
   // Known service keys stay canonical. Anything else must already be a short plain string.
   const serviceLabels = {
     ac:'A/C repair', battery:'Battery', brakes:'Brakes', cooling:'Cooling system',
-    detailing:'Detailing', diagnostics:'Diagnostics', diesel:'Diesel repair',
+    detailing:'Detailing', diagnostics:'Diagnostics or general repair', diesel:'Diesel repair',
     electrical:'Electrical repair', engine:'Engine repair', injector:'Injector cleaning',
     maintenance:'Oil change or maintenance', 'no-start':'No-start diagnosis',
     programming:'Module programming · ECU, PCM or TCM', transmission:'Transmission repair',

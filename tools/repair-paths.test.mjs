@@ -10,6 +10,19 @@ const doc = (t,file) => {
   return dom.window.document;
 };
 
+test('diagnostic and programming links keep the selected job on the short callback form',t=>{
+  for(const [page,service] of [['auto-diagnostics','diagnostics'],['module-programming','programming']]){
+    const d=doc(t,page+'-fort-myers');
+    for(const selector of ['.mobile-contact-bar','.pt-layout-request','.service-hero__actions']){
+      const element=d.querySelector(selector);
+      assert.ok(element,selector);
+      const link=element.matches('a')?element:element.querySelector('a[href*="service="]');
+      assert.equal(link.getAttribute('href'),'/request-a-repair?service='+service);
+    }
+    assert.equal(d.querySelectorAll('a[href^="/?service="]').length,0);
+  }
+});
+
 test('brake customers can compare estimates and request the same service from either page', t=>{
   const home=doc(t,'index'),brakes=doc(t,'brake-repair-fort-myers'),guide=doc(t,'blog/brake-job-cost-fort-myers');
   for (const place of ['.layout-symptom-options','.home-start__services','.home-start__focus']) {
