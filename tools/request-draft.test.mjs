@@ -69,6 +69,20 @@ test('a half-filled request is saved locally and restored after a reload with a 
   assert.equal(second.beaconCalls.length, 0);
 });
 
+test('clearing a restored programming draft removes its label and optional hints', t => {
+  const first=visit(t,{search:'?service=programming'});
+  first.fill();
+  first.w.dispatchEvent(new first.w.Event('pagehide'));
+  const restored=visit(t,{storage:first.dump()});
+  assert.match(restored.field('service-label').textContent,/Module programming/);
+  assert.match(restored.field('options').querySelector('summary').textContent,/part number/);
+  restored.field('draft-clear').click();
+  assert.equal(restored.field('service').value,'');
+  assert.equal(restored.field('service-label').hidden,true);
+  assert.doesNotMatch(restored.field('options').querySelector('summary').textContent,/part number/);
+  assert.equal(restored.calls.length,0);
+});
+
 test('the selected service is restored when the page link does not choose one, and a linked service wins', t => {
   const first = visit(t, {page: 'index.html'});
   first.fill();

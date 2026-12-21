@@ -12,5 +12,7 @@ for (const page of pages) test(`${page}: hero call reads "Call the shop (239) 39
   const call = [...actions.querySelectorAll('a[href="tel:+12393972048"]')];
   assert.equal(call.length, 1);
   assert.equal(call[0].textContent.trim(), 'Call the shop (239) 397-2048');
-  assert.equal(actions.nextElementSibling.textContent.trim(), disclosure);
+  const note = page === 'module-programming-fort-myers.html'
+    ? 'Tony checks compatibility and calls you before booking.' : disclosure;
+  assert.equal(actions.nextElementSibling.textContent.trim(), note);
 });

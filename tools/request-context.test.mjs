@@ -130,6 +130,25 @@ test('unsupported service and offer text cannot enter campaign context', t => {
   assert.equal(x.d.getElementById('request-oil-offer').hidden, true);
 });
 
+test('in-page service changes update the visible label without overwriting notes or tracking a fake start', t => {
+  const x=setup(t,{search:'?service=Unexpected-Marker'});
+  const label=x.d.getElementById('request-service-label');
+  const notes=x.d.getElementById('request-notes');
+  assert.equal(label.hidden,true);
+  assert.equal(label.textContent,'');
+  const original=notes.labels[0].textContent;
+  notes.value='Synthetic notes';
+  x.apply('programming');
+  assert.match(label.textContent,/Module programming/);
+  assert.match(notes.labels[0].textContent,/Part number/);
+  x.apply('brakes');
+  assert.match(label.textContent,/Brakes/);
+  assert.equal(notes.labels[0].textContent,original);
+  assert.equal(notes.value,'Synthetic notes');
+  assert.equal(x.calls.length,0);
+  assert.doesNotMatch(JSON.stringify(x.w.dataLayer),/form_start|Unexpected-Marker/);
+});
+
 test('campaign context cannot change a request in flight or after its saved receipt', async t => {
   const x = setup(t, {deferred:true});
   x.apply('maintenance'); x.send(); await settle();

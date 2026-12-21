@@ -65,6 +65,65 @@ test('both forms separate Maps, search, paid groups and referrals from customer 
   }
 });
 
+test('profile visitors see the three requirements, keep Call Tony and reach the same form in one tap or less', async t => {
+  const campaign = '?utm_source=google&utm_medium=organic&utm_campaign=gbp';
+  for (const [page,query,expected] of [
+    ['index.html',campaign,'profile_home'],
+    ['request-a-repair.html',campaign + '&utm_content=callback','profile_callback']
+  ]) {
+    const x=load(t,page,query);
+    const dialog=x.d.getElementById('repair-request-dialog');
+    if (page==='index.html') {
+      const button=x.d.querySelector('.home-start__actions .btn--primary');
+      assert.match(button.textContent,/Request a callback/);
+      assert.match(x.d.getElementById('callback-basics').textContent,/name, phone number and vehicle/);
+      assert.ok(button.compareDocumentPosition(x.d.querySelector('.home-start__lead')) & 4);
+      assert.equal(dialog.open,false);
+      button.click();
+    }
+    assert.equal(dialog.open,true);
+    const phone=dialog.querySelector('.repair-dialog__controls a');
+    assert.equal(phone.textContent,'Call Tony');
+    assert.equal(phone.getAttribute('href'),'tel:+12393972048');
+    assert.equal(x.d.querySelectorAll('#bookingForm').length,1);
+    assert.equal(x.d.activeElement.id,'request-heading');
+    const events=() => Array.from(x.w.dataLayer).filter(e=>e[0]==='event');
+    assert.equal(events().filter(e=>e[1]==='form_start').length,0);
+    x.d.getElementById('request-name').focus();
+    const {body}=await callback(x);
+    assert.equal(body.channel,'gbp');
+    for (const event of ['page_view','form_start','form_submit_success']) {
+      assert.deepEqual(events().filter(e=>e[1]===event).map(e=>e[2].callback_entry),[expected]);
+    }
+  }
+});
+
+test('programming links retain service and private optional details only in the request', async t => {
+  const hero=load(t,'module-programming-fort-myers.html').d.querySelector('.service-hero');
+  assert.match(hero.querySelector('.service-hero__desc').textContent,/Already bought an ECU, PCM or TCM/);
+  assert.equal(hero.querySelector('.service-hero__actions a').getAttribute('href'),'/request-a-repair?service=programming');
+  for (const page of ['index.html','request-a-repair.html']) {
+    const x=load(t,page,'?service=programming&utm_content=PRIVATE#contact');
+    const field=id=>x.d.getElementById('request-'+id);
+    assert.equal(field('service-label').hidden,false);
+    assert.match(field('service-label').textContent,/Module programming/);
+    assert.match(field('options').querySelector('summary').textContent,/part number, fault code/i);
+    assert.equal(field('options').open,false);
+    assert.equal(field('notes').required,false);
+    field('notes').value='PRIVATE_MODULE P0606';
+    field('vin').value='1M8GDM9AXKP042788';
+    const {body}=await callback(x);
+    assert.equal(body.service,'programming');
+    assert.equal(body.notes,'PRIVATE_MODULE P0606');
+    assert.equal(body.vin,'1M8GDM9AXKP042788');
+    const success=Array.from(x.w.dataLayer).filter(e=>e[1]==='form_submit_success');
+    assert.equal(success.length,1);
+    assert.equal(success[0][2].service,'Module programming');
+    const metrics=x.calls.filter(c=>c.url!==x.w.PT_CONTACT_CONFIG.requestEndpoint);
+    assert.doesNotMatch(JSON.stringify([x.w.dataLayer,metrics]),/PRIVATE|P0606|1M8GDM9AXKP042788|Example Driver|2025550100|callback_entry/);
+  }
+});
+
 test('ad click survives a service page and lost callback response without entering analytics or a durable draft', async t => {
   const click='TEST_ONLY_PRIVATE_CLICK_1234';
   const landing=load(t,'module-programming-fort-myers.html','?utm_source=google&utm_medium=cpc&utm_content=programming&gclid='+click);

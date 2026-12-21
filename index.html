@@ -329,8 +329,8 @@
 </style><link rel="stylesheet" href="/booking-preferences.css?v=20261106-bayone-public">
 <link rel="stylesheet" href="/repair-campaigns.css?v=20261106-bayone-public" media="all">
   <link rel="stylesheet" href="/repair-form-calm.css?v=20261106-bayone-public">
-  <link rel="stylesheet" href="/request-form-v1.css?v=20261106-bayone-public" media="all">
-<link rel="stylesheet" href="/layout-home.css?v=20261116-keyword-h1">
+  <link rel="stylesheet" href="/request-form-v1.css?v=20261221-callback" media="all">
+<link rel="stylesheet" href="/layout-home.css?v=20261221-callback">
 <link rel="stylesheet" href="/layout-navigation.css?v=20261106-bayone-public">
 </head>
 <body class="home-clean layout-preview">
@@ -495,14 +495,17 @@
         <p class="section-label">Auto repair · Fort Myers, FL</p>
         <h1 id="home-title">Engine, Transmission &amp; Diesel Repair in Fort Myers</h1>
         <p class="home-start__tagline">Car trouble has terrible timing. Luckily, you’ve got Perfect Timing.</p>
+        <div class="home-callback">
+          <p id="callback-basics">Just your name, phone number and vehicle.</p>
+          <div class="home-start__actions">
+            <a class="btn btn--primary" href="#contact" aria-describedby="callback-basics callback-window">Request a callback <span aria-hidden="true">→</span></a>
+            <a class="home-start__schedule-link" href="tel:+12393972048">Call Tony</a>
+            <a class="home-start__schedule-link" href="sms:+12393972048?&body=Hi%20Tony%2C%20I%27d%20like%20help%20with%20my%20vehicle%3A%20">Text Tony</a>
+          </div>
+          <p class="home-start__next-step" id="callback-window">Overnight requests go on the morning call list. Tony confirms appointments by phone.</p>
+        </div>
         <p class="home-start__lead">Auto repair and mechanic service in Fort Myers, from A/C, brakes and diagnostics to engine, transmission and diesel repair. Your day has enough moving parts. Let Perfect Timing handle the ones under the hood.</p><p class="layout-hero-availability">Shop, mobile and pickup service available by appointment.</p>
         <p class="home-start__rating"><a href="https://www.google.com/maps/place/Perfect+Timing+Auto+Repair+LLC/data=!4m2!3m1!1s0x88db6ffa0afe8209:0x90e69f392087435b" target="_blank" rel="noopener"><strong>★ 4.8</strong> from ~70 Google reviews</a></p>
-        <div class="home-start__actions">
-          <a class="btn btn--primary" href="#contact">Request a repair <span aria-hidden="true">→</span></a>
-          <a class="home-start__schedule-link" href="tel:+12393972048">Call (239) 397-2048</a>
-          <a class="home-start__schedule-link" href="sms:+12393972048?&body=Hi%20Tony%2C%20I%27d%20like%20help%20with%20my%20vehicle%3A%20">Text Tony</a>
-        </div>
-        <p class="home-start__next-step">Send what you know. Tony reviews your request and confirms the appointment by phone.</p>
         <p class="home-start__tertiary"><a href="#second-opinion">Free second-opinion estimate review · Written estimate required</a></p>
 
 
@@ -537,6 +540,7 @@
 
         <h2 id="request-heading">Request a callback</h2>
         <form id="bookingForm" class="repair-request intake-v1" data-intake-version="1" method="post" action="/request-a-repair#contact">
+          <p id="request-service-label" aria-live="polite" hidden></p>
           <div class="request-fields">
             <div><label for="request-name">Name <span>(required)</span></label>
               <input id="request-name" name="name" type="text" enterkeyhint="next" autocomplete="name" maxlength="100" required="" aria-describedby="request-name-error">
@@ -573,7 +577,7 @@
           <p id="request-status" class="request-status" role="status" aria-live="polite"></p>
           <p class="request-phone-footer">Prefer to call? <a href="tel:+12393972048">(239) 397-2048</a></p>
         </form>
-        <p class="request-hint" id="request-review-note">Requests are accepted 24/7. Response timing depends on availability.</p>
+        <p class="request-hint" id="request-review-note">Request a call anytime. Overnight requests go on the morning call list. Timing depends on availability.</p>
         <p class="request-oil-offer" id="request-oil-offer" hidden="">
           <strong>LIQUI MOLY prepay offer: 50% off oil-change labor.</strong>
           The discount applies when your shop-approved correct-spec LIQUI MOLY oil is purchased and paid for in advance.
@@ -888,7 +892,7 @@
 
 
 
-<div class="mobile-contact-bar" role="navigation" aria-label="Repair help: call Tony or request a repair"><a href="tel:+12393972048">Call Tony</a><a href="#contact">Request a repair</a></div><script src="/repair-dialog.js?v=20261106-service-context" defer=""></script><script src="/contact-config.js?v=20261106-bayone-public" defer=""></script><script src="/request-form-v1.js?v=20261215-source" defer=""></script><script src="/site.js?v=20261215-source" defer=""></script>
+<div class="mobile-contact-bar" role="navigation" aria-label="Repair help: call Tony or request a repair"><a href="tel:+12393972048">Call Tony</a><a href="#contact">Request a repair</a></div><script src="/repair-dialog.js?v=20261221-callback" defer=""></script><script src="/contact-config.js?v=20261106-bayone-public" defer=""></script><script src="/request-form-v1.js?v=20261221-callback" defer=""></script><script src="/site.js?v=20261221-callback" defer=""></script>
 
 <script src="/layout-navigation.js?v=20261106-bayone-public" defer=""></script>
 

@@ -146,6 +146,11 @@
     page: metricPath, receiverPage: metricPage, source: metricSource
   });
   const safePage = {page_location: 'https://fixingfortmyers.com' + metricPath, page_referrer: '', page_title: metricPath};
+  // Distinguish the two profile destinations without forwarding campaign text.
+  const profileEntry = leadChannel === 'gbp' && param('utm_source') === 'google' && param('utm_campaign') === 'gbp'
+    ? metricPath === '/request-a-repair' && param('utm_content') === 'callback' ? 'profile_callback'
+      : metricPath === '/' ? 'profile_home' : ''
+    : '';
   if (gtagReady) {
     window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
     window.gtag('js', new Date());
@@ -164,6 +169,7 @@
   const track = (eventName, params = {}) => {
     if (!trackedEvents.has(eventName)) return;
     const detail = {...safePage, page_path: metricPath, lead_source: metricSource};
+    if (profileEntry) detail.callback_entry = profileEntry;
     if (['form','nav','footer','sticky_bar','page'].includes(params.placement)) detail.placement = params.placement;
     if ('service' in params) detail.service = trackedServices.has(params.service) ? params.service : 'not_given';
     // Fixed page-category key (e.g. 'engine') so calls and form clicks split by service page in GA4.
@@ -188,7 +194,7 @@
     const link = event.target.closest?.('a[href]');
     if (!link) return;
     const href = link.getAttribute('href');
-    const placement = link.closest('#contact, .request-done') ? 'form' : link.closest('nav, .nav') ? 'nav' : link.closest('footer') ? 'footer' : link.closest('.mobile-contact-bar') ? 'sticky_bar' : 'page';
+    const placement = link.closest('#contact, .request-done, .repair-dialog__controls') ? 'form' : link.closest('nav, .nav') ? 'nav' : link.closest('footer') ? 'footer' : link.closest('.mobile-contact-bar') ? 'sticky_bar' : 'page';
     const page_service = validService(pageService) ? pageService : 'none';
     if (/^tel:/i.test(href)) { reportMetric('call_clicked'); track('phone_click', {placement, page_service}); }
     else if (/^sms:/i.test(href)) { reportMetric('text_clicked'); track('text_click', {placement, page_service}); }
@@ -245,6 +251,7 @@
       if (form.hidden || form.getAttribute('aria-busy') === 'true') return;
       field.value = key;
       this.service = key;
+      field.dispatchEvent(new Event('pt:service'));
       const offer = byId('request-oil-offer');
       if (offer) offer.hidden = !(key === 'maintenance' && offerKey === 'liquimoly-labor50');
       const notes = byId('request-notes');
