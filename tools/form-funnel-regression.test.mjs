@@ -13,12 +13,14 @@ const read = file => fs.readFileSync(new URL(file, root), 'utf8');
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
 const LOCAL = ['/repair-dialog.js', '/contact-config.js', '/request-form-v1.js', '/site.js', '/repair-form-calm.js'];
 
-function load(t, page, search = '') {
+function load(t, page, search = '', {session={},local={},referrer,reject=false}={}) {
   const errors = [], vc = new VirtualConsole();
   vc.on('jsdomError', e => { if (!/Not implemented/.test(e.message)) errors.push(e.message); });
   const html = read(page);
-  const dom = new JSDOM(html, {url: 'https://fixingfortmyers.com/' + (page === 'index.html' ? '' : page.replace(/\.html$/, '')) + search, runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: vc});
+  const dom = new JSDOM(html, {url: 'https://fixingfortmyers.com/' + (page === 'index.html' ? '' : page.replace(/\.html$/, '')) + search, referrer, runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: vc});
   const w = dom.window, calls = [];
+  Object.assign(w.sessionStorage,session);
+  Object.assign(w.localStorage,local);
   t.after(() => { w.close(); assert.deepEqual(errors, []); });
   w.matchMedia = () => ({matches: false, addEventListener() {}, removeEventListener() {}});
   w.HTMLElement.prototype.scrollIntoView = function () {};
@@ -26,12 +28,121 @@ function load(t, page, search = '') {
   // Fake receiver only. Real network is never reached.
   w.fetch = async (url, options = {}) => {
     calls.push({url: String(url), ...options, body: options.body ? JSON.parse(options.body) : null});
+    if (reject && String(url).endsWith('/hooks/lead/webform')) throw new Error('Lost reply');
     return {ok: true, status: 201, json: async () => ({ok: true, received: true, id: 'fake-receipt-0001'})};
   };
   const order = [...w.document.querySelectorAll('script[src]')].map(s => s.getAttribute('src').split('?')[0]).filter(src => LOCAL.includes(src));
   for (const src of order) w.eval(read(src.slice(1)));
   return {w, d: w.document, calls, order};
 }
+
+async function callback(x, restore=false) {
+  if (!restore) {
+    for (const [id,value] of [['name','Example Driver'],['phone','2025550100'],['vehicle','Example car']]) {
+      x.d.getElementById('request-'+id).value=value;
+    }
+  }
+  x.d.getElementById('bookingForm').dispatchEvent(new x.w.Event('submit',{bubbles:true,cancelable:true}));
+  await settle();
+  const leads = x.calls.filter(c => c.url === x.w.PT_CONTACT_CONFIG.requestEndpoint);
+  assert.equal(leads.length,1);
+  return leads[0];
+}
+
+test('both forms separate Maps, search, paid groups and referrals from customer text', async t => {
+  for (const [page,query,expected,referrer] of [
+    ['index.html','?utm_source=google&utm_medium=organic&utm_campaign=gbp','gbp'],
+    ['request-a-repair.html','','google_organic','https://www.google.com/search?q=PRIVATE'],
+    ['index.html','?utm_source=google&utm_medium=cpc&utm_campaign=PRIVATE','google_ads'],
+    ['request-a-repair.html','?utm_source=facebook','facebook'],
+    ['index.html','?utm_source=PRIVATE&gclid=bad%40click','other']
+  ]) {
+    const x=load(t,page,query,{referrer});
+    const {body}=await callback(x);
+    assert.equal(body.channel,expected);
+    assert.ok(!('gclid' in body));
+    assert.doesNotMatch(JSON.stringify([body,x.w.dataLayer]),/PRIVATE|bad@click/);
+  }
+});
+
+test('profile visitors see the three requirements, keep Call Tony and reach the same form in one tap or less', async t => {
+  const campaign = '?utm_source=google&utm_medium=organic&utm_campaign=gbp';
+  for (const [page,query,expected] of [
+    ['index.html',campaign,'profile_home'],
+    ['request-a-repair.html',campaign + '&utm_content=callback','profile_callback']
+  ]) {
+    const x=load(t,page,query);
+    const dialog=x.d.getElementById('repair-request-dialog');
+    if (page==='index.html') {
+      const button=x.d.querySelector('.home-start__actions .btn--primary');
+      assert.match(button.textContent,/Request a callback/);
+      assert.match(x.d.getElementById('callback-basics').textContent,/name, phone number and vehicle/);
+      assert.ok(button.compareDocumentPosition(x.d.querySelector('.home-start__lead')) & 4);
+      assert.equal(dialog.open,false);
+      button.click();
+    }
+    assert.equal(dialog.open,true);
+    const phone=dialog.querySelector('.repair-dialog__controls a');
+    assert.equal(phone.textContent,'Call Tony');
+    assert.equal(phone.getAttribute('href'),'tel:+12393972048');
+    assert.equal(x.d.querySelectorAll('#bookingForm').length,1);
+    assert.equal(x.d.activeElement.id,'request-heading');
+    const events=() => Array.from(x.w.dataLayer).filter(e=>e[0]==='event');
+    assert.equal(events().filter(e=>e[1]==='form_start').length,0);
+    x.d.getElementById('request-name').focus();
+    const {body}=await callback(x);
+    assert.equal(body.channel,'gbp');
+    for (const event of ['page_view','form_start','form_submit_success']) {
+      assert.deepEqual(events().filter(e=>e[1]===event).map(e=>e[2].callback_entry),[expected]);
+    }
+  }
+});
+
+test('programming links retain service and private optional details only in the request', async t => {
+  const hero=load(t,'module-programming-fort-myers.html').d.querySelector('.service-hero');
+  assert.match(hero.querySelector('.service-hero__desc').textContent,/Already bought an ECU, PCM or TCM/);
+  assert.equal(hero.querySelector('.service-hero__actions a').getAttribute('href'),'/request-a-repair?service=programming');
+  for (const page of ['index.html','request-a-repair.html']) {
+    const x=load(t,page,'?service=programming&utm_content=PRIVATE#contact');
+    const field=id=>x.d.getElementById('request-'+id);
+    assert.equal(field('service-label').hidden,false);
+    assert.match(field('service-label').textContent,/Module programming/);
+    assert.match(field('options').querySelector('summary').textContent,/part number, fault code/i);
+    assert.equal(field('options').open,false);
+    assert.equal(field('notes').required,false);
+    field('notes').value='PRIVATE_MODULE P0606';
+    field('vin').value='1M8GDM9AXKP042788';
+    const {body}=await callback(x);
+    assert.equal(body.service,'programming');
+    assert.equal(body.notes,'PRIVATE_MODULE P0606');
+    assert.equal(body.vin,'1M8GDM9AXKP042788');
+    const success=Array.from(x.w.dataLayer).filter(e=>e[1]==='form_submit_success');
+    assert.equal(success.length,1);
+    assert.equal(success[0][2].service,'Module programming');
+    const metrics=x.calls.filter(c=>c.url!==x.w.PT_CONTACT_CONFIG.requestEndpoint);
+    assert.doesNotMatch(JSON.stringify([x.w.dataLayer,metrics]),/PRIVATE|P0606|1M8GDM9AXKP042788|Example Driver|2025550100|callback_entry/);
+  }
+});
+
+test('ad click survives a service page and lost callback response without entering analytics or a durable draft', async t => {
+  const click='TEST_ONLY_PRIVATE_CLICK_1234';
+  const landing=load(t,'module-programming-fort-myers.html','?utm_source=google&utm_medium=cpc&utm_content=programming&gclid='+click);
+  assert.doesNotMatch(landing.w.location.href,/gclid/);
+  const x=load(t,'request-a-repair.html','?service=programming',{session:{...landing.w.sessionStorage},reject:true});
+  const first=await callback(x);
+  assert.equal(first.body.channel,'google_ads_programming');
+  assert.equal(first.body.gclid,click);
+  assert.doesNotMatch(JSON.stringify([{...x.w.localStorage},x.w.dataLayer,landing.w.dataLayer,x.calls.filter(c=>c!==first)]),/TEST_ONLY_PRIVATE|gclid/);
+  const retry=load(t,'request-a-repair.html','?utm_source=facebook',{session:{...x.w.sessionStorage},local:{...x.w.localStorage}});
+  const saved=await callback(retry,true);
+  assert.equal(first.headers['Idempotency-Key'],saved.headers['Idempotency-Key']);
+  assert.deepEqual(saved.body,first.body);
+  const after=load(t,'index.html','',{session:{...retry.w.sessionStorage}});
+  const next=await callback(after);
+  assert.equal(next.body.channel,'facebook');
+  assert.ok(!('gclid' in next.body));
+  assert.equal(after.d.querySelectorAll('script[src*="analytics.ahrefs.com"]').length,1);
+});
 
 for (const page of ['index.html', 'request-a-repair.html']) {
   test(`${page}: production config loads before the form and a visitor submission reaches the configured receiver`, async t => {

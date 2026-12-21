@@ -20,7 +20,7 @@ test('ac-repair-fort-myers.html: new car AC repair snippet, penguin ad unchanged
   assert.match(h, /<title>Car A\/C Repair in Fort Myers, FL \| Perfect Timing<\/title>/);
   assert.match(h, /<meta property="og:title" content="Car A\/C Repair in Fort Myers, FL \| Perfect Timing">/);
   assert.match(h, /<meta name="twitter:title" content="Car A\/C Repair in Fort Myers, FL \| Perfect Timing">/);
-  const description = 'Car A/C repair in Fort Myers, rated 4.8★. AC blowing warm air? AC recharge and compressor repair. Fast replies: call (239) 397-2048.';
+  const description = 'Car A/C repair in Fort Myers, rated 4.8★. Warm at idle? Tony checks fans, leaks and pressures before a recharge or compressor repair. Call (239) 397-2048.';
   for (const attr of ['name="description"', 'property="og:description"', 'name="twitter:description"']) {
     assert.ok(h.includes(`<meta ${attr} content="${description}">`), attr);
   }

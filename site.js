@@ -5,25 +5,80 @@
   const productionHost = /^(www\.)?fixingfortmyers\.com$/.test(location.hostname);
   const metricsEnabled = Boolean(metricsEndpoint && productionHost);
   const metricSources = new Set(['direct','google','bing','facebook','instagram','chatgpt','perplexity','gemini','claude','qr','other']);
-  const metricSource = (() => {
-    // Store only one fixed category for this tab's session. Internal navigation
-    // must not turn Google/AI/referral arrivals into direct traffic.
+  const draftChannels = new Set(['google','nextdoor','referral','trade_referral','gbp_no_start','gbp_walnut','gbp_major','nextdoor_no_start','nextdoor_walnut','nextdoor_major']);
+  const groups = ['engine','rebuild','replacement','programming','cooling','walnut'];
+  const channels = new Set([...metricSources,...draftChannels,'google_organic','gbp','google_ads',...groups.map(group=>'google_ads_'+group)]);
+  const validClick = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{16,256}$/.test(value);
+  const query = new URLSearchParams(location.search);
+  const param = key => (query.get(key) || '').toLowerCase();
+  // Read this before loading analytics. Strip click IDs from the actual URL too,
+  // because vendor scripts can inspect location independently of our events.
+  const click = productionHost ? query.get('gclid') : null;
+  const stripClick = () => {
+    if (!query.has('gclid')) return true;
+    try {
+      const url = new URL(location.href);
+      url.searchParams.delete('gclid');
+      history.replaceState(history.state, '', url.href);
+      return true;
+    } catch (_) { return false; }
+  };
+  const analyticsUrlSafe = stripClick();
+  const leadAttribution = (() => {
+    const campaign = param('utm_source'), medium = param('utm_medium'), name = param('utm_campaign');
+    const paid = (validClick(click) && (!campaign || campaign === 'google')) ||
+      (campaign === 'google' && ['cpc','ppc','paid_search','paidsearch'].includes(medium)) || campaign === 'google_ads';
     let source = '';
-    const campaign = new URLSearchParams(location.search).get('utm_source');
-    if (campaign) source = metricSources.has(campaign.toLowerCase()) ? campaign.toLowerCase() : 'other';
+    if (paid) {
+      const group = [param('utm_content'), name].find(value => groups.includes(value));
+      source = group ? 'google_ads_'+group : 'google_ads';
+    } else if (campaign === 'google' && name === 'gbp') source = 'gbp';
+    else if (campaign === 'google' && medium === 'organic') source = 'google_organic';
+    else if (campaign) source = channels.has(campaign) ? campaign : 'other';
     try {
       const host = new URL(document.referrer).hostname.toLowerCase();
       const internal = host.replace(/^www\./, '') === location.hostname.replace(/^www\./, '');
       const domains = [['gemini.google.com','gemini'],['chatgpt.com','chatgpt'],['chat.openai.com','chatgpt'],['perplexity.ai','perplexity'],['claude.ai','claude'],['google.com','google'],['bing.com','bing'],['facebook.com','facebook'],['instagram.com','instagram']];
-      if (!source && !internal) source = domains.find(([domain]) => host === domain || host.endsWith('.' + domain))?.[1] || 'other';
+      if (!source && !internal) {
+        source = domains.find(([domain]) => host === domain || host.endsWith('.' + domain))?.[1] || 'other';
+        if (source === 'google' && ['google.com','www.google.com'].includes(host)) source = 'google_organic';
+      }
     } catch (_) { /* Empty or invalid referrers do not erase a known session source. */ }
+    let gclid = source.startsWith('google_ads') && validClick(click) ? click : '';
     try {
-      if (!source) { const saved = sessionStorage.getItem('pt-metric-source-v1'); if (metricSources.has(saved)) source = saved; }
-      source ||= 'direct';
-      sessionStorage.setItem('pt-metric-source-v1', source);
+      if (!source) {
+        const saved = sessionStorage.getItem('pt-lead-channel');
+        const legacy = sessionStorage.getItem('pt-metric-source-v1');
+        source = channels.has(saved) ? saved : metricSources.has(legacy) ? legacy : 'direct';
+        const previous = sessionStorage.getItem('pt-google-click');
+        if (source.startsWith('google_ads') && validClick(previous)) gclid = previous;
+      }
+      sessionStorage.removeItem('pt-google-click');
+      sessionStorage.setItem('pt-lead-channel',source);
+      if (gclid) sessionStorage.setItem('pt-google-click',gclid);
     } catch (_) { /* A blocked store still permits attribution on the landing page. */ }
-    return source || 'direct';
+    return Object.freeze({channel:source || 'direct', ...(gclid ? {gclid} : {})});
   })();
+  // Attribution only accompanies a private form submission. The metrics API
+  // and GA4 receive a coarse category, never a click ID or campaign string.
+  // The request page restores its local draft before site.js loads. Resolve
+  // metadata at send time and never add it to the durable draft fingerprint.
+  window.PT_REQUEST_ATTRIBUTION = (key, retry) => {
+    if (!productionHost) return {};
+    try {
+      const storageKey = 'pt-request-origin';
+      if (retry) {
+        const saved = JSON.parse(sessionStorage.getItem(storageKey));
+        if (saved?.key !== key || !channels.has(saved.channel)) return {};
+        return {channel:saved.channel, ...(saved.channel.startsWith('google_ads') && validClick(saved.gclid) ? {gclid:saved.gclid} : {})};
+      }
+      sessionStorage.setItem(storageKey,JSON.stringify({key,...leadAttribution}));
+    } catch (_) { /* Restoring without a tab session cannot establish the original source. */ }
+    return retry ? {} : leadAttribution;
+  };
+  const leadChannel = leadAttribution.channel;
+  const metricSource = /^(google_|gbp)/.test(leadChannel) ? 'google' : metricSources.has(leadChannel) ? leadChannel : 'other';
+  try { sessionStorage.setItem('pt-metric-source-v1',metricSource); } catch (_) {}
   // Never export an arbitrary path, query, fragment or referrer to analytics.
   // Keep this list aligned with actual public HTML pages when adding a page.
   const analyticsPages = new Set([
@@ -49,9 +104,9 @@
   const normalizedPath = location.pathname.replace(/\/$/, '').replace(/\.html$/, '') || '/';
   const publicPath = normalizedPath === '/index' ? '/' : normalizedPath;
   // Load Ahrefs on known public pages; avoid admin, privacy alias and intake receipt pages.
-  // Home's direct head script takes precedence so page views are never double-counted.
+  // Load once, only after stripping the ad click ID.
   const ahrefsExcluded = new Set(['/owner-desk', '/owner-desk-privacy', '/request-received', '/data-privacy-policy']);
-  if (productionHost && analyticsPages.has(publicPath) && !ahrefsExcluded.has(publicPath) &&
+  if (productionHost && analyticsUrlSafe && analyticsPages.has(publicPath) && !ahrefsExcluded.has(publicPath) &&
       !document.querySelector('script[src="https://analytics.ahrefs.com/analytics.js"]')) {
     const ahrefsTag = document.createElement('script');
     ahrefsTag.src = 'https://analytics.ahrefs.com/analytics.js';
@@ -83,7 +138,7 @@
   const GA4_ID = typeof window.PT_CONTACT_CONFIG?.ga4MeasurementId === 'string' ? window.PT_CONTACT_CONFIG.ga4MeasurementId.trim() : '';
   window.dataLayer = window.dataLayer || [];
   const validGa4Id = /^G-[A-Z0-9]{4,20}$/.test(GA4_ID);
-  const gtagReady = validGa4Id && productionHost;
+  const gtagReady = validGa4Id && productionHost && analyticsUrlSafe;
   let ga4Status = !productionHost ? 'preview_disabled' : !GA4_ID ? 'not_configured' : !validGa4Id ? 'invalid_id' : 'loading';
   window.PT_ANALYTICS_STATUS = Object.freeze({
     customMetrics: metricsEnabled ? 'configured_unverified' : 'disabled',
@@ -91,6 +146,11 @@
     page: metricPath, receiverPage: metricPage, source: metricSource
   });
   const safePage = {page_location: 'https://fixingfortmyers.com' + metricPath, page_referrer: '', page_title: metricPath};
+  // Distinguish the two profile destinations without forwarding campaign text.
+  const profileEntry = leadChannel === 'gbp' && param('utm_source') === 'google' && param('utm_campaign') === 'gbp'
+    ? metricPath === '/request-a-repair' && param('utm_content') === 'callback' ? 'profile_callback'
+      : metricPath === '/' ? 'profile_home' : ''
+    : '';
   if (gtagReady) {
     window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
     window.gtag('js', new Date());
@@ -109,6 +169,7 @@
   const track = (eventName, params = {}) => {
     if (!trackedEvents.has(eventName)) return;
     const detail = {...safePage, page_path: metricPath, lead_source: metricSource};
+    if (profileEntry) detail.callback_entry = profileEntry;
     if (['form','nav','footer','sticky_bar','page'].includes(params.placement)) detail.placement = params.placement;
     if ('service' in params) detail.service = trackedServices.has(params.service) ? params.service : 'not_given';
     // Fixed page-category key (e.g. 'engine') so calls and form clicks split by service page in GA4.
@@ -133,7 +194,7 @@
     const link = event.target.closest?.('a[href]');
     if (!link) return;
     const href = link.getAttribute('href');
-    const placement = link.closest('#contact, .request-done') ? 'form' : link.closest('nav, .nav') ? 'nav' : link.closest('footer') ? 'footer' : link.closest('.mobile-contact-bar') ? 'sticky_bar' : 'page';
+    const placement = link.closest('#contact, .request-done, .repair-dialog__controls') ? 'form' : link.closest('nav, .nav') ? 'nav' : link.closest('footer') ? 'footer' : link.closest('.mobile-contact-bar') ? 'sticky_bar' : 'page';
     const page_service = validService(pageService) ? pageService : 'none';
     if (/^tel:/i.test(href)) { reportMetric('call_clicked'); track('phone_click', {placement, page_service}); }
     else if (/^sms:/i.test(href)) { reportMetric('text_clicked'); track('text_click', {placement, page_service}); }
@@ -149,17 +210,6 @@
   });
   const byId = id => document.getElementById(id);
   // Keep the existing lead-channel contract; only known campaign codes enter message drafts.
-  const validChannel = value => typeof value === 'string' && /^[a-z0-9_-]{2,30}$/.test(value);
-  const draftChannels = new Set(['google','nextdoor','referral','trade_referral','gbp_no_start','gbp_walnut','gbp_major','nextdoor_no_start','nextdoor_walnut','nextdoor_major']);
-  const landedChannel = (new URLSearchParams(location.search).get('utm_source') || '').toLowerCase();
-  let leadChannel = validChannel(landedChannel) ? landedChannel : '';
-  try {
-    if (leadChannel) sessionStorage.setItem('pt-lead-channel', leadChannel);
-    else {
-      const saved = sessionStorage.getItem('pt-lead-channel');
-      if (validChannel(saved)) leadChannel = saved;
-    }
-  } catch (_) { /* A blocked session store still permits attribution from this page's URL. */ }
   window.PT_LEAD_CHANNEL = leadChannel;
   const draftChannel = draftChannels.has(leadChannel) ? leadChannel : '';
   // Service attribution is a fixed category, never arbitrary query text.
@@ -201,6 +251,7 @@
       if (form.hidden || form.getAttribute('aria-busy') === 'true') return;
       field.value = key;
       this.service = key;
+      field.dispatchEvent(new Event('pt:service'));
       const offer = byId('request-oil-offer');
       if (offer) offer.hidden = !(key === 'maintenance' && offerKey === 'liquimoly-labor50');
       const notes = byId('request-notes');

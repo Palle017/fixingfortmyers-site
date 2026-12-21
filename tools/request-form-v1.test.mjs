@@ -92,7 +92,7 @@ test('both entry pages share the short callback form, optional notes, a hidden s
     assert.equal(x.d.getElementById('request-vehicle').placeholder,'Year Make Model, e.g. 2014 Honda Civic');
     assert.equal(x.d.getElementById('request-submit').disabled,false);
     assert.equal(x.d.getElementById('request-heading').textContent,'Request a callback');
-    assert.equal(x.d.getElementById('request-review-note').textContent,'Requests are accepted 24/7. Response timing depends on availability.');
+    assert.equal(x.d.getElementById('request-review-note').textContent,'Request a call anytime. Overnight requests go on the morning call list. Timing depends on availability.');
     assert.match(x.form.querySelector('.request-phone-footer').textContent,/Prefer to call\? \(239\) 397-2048/);
     assert.equal(x.form.querySelector('.request-phone-footer a').getAttribute('href'),'tel:+12393972048');
     assert.equal(x.form.hasAttribute('toolautosubmit'),false);
