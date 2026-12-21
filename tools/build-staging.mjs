@@ -44,6 +44,8 @@ function transformPage(html, name) {
     if (/^(?:https?:)?\/\//i.test(src)) { script.remove(); continue; }
     // Never include the live Bay One transport in the isolated static staging artifact.
     if (['bay-one-config.js','bay-one-widget.js'].includes(local(src))) { script.remove(); continue; }
+    // Keep My Garage inactive. Staging never loads sign-in or a customer API client.
+    if (['my-garage-config.js','my-garage.js'].includes(local(src))) { script.remove(); continue; }
     // Saved conversations have a separate memory-only preview. The static staging
     // artifact keeps their inactive fallback, without a real conversation transport.
     if (name === 'customer-conversation.html' && ['customer-conversation-config.js','customer-conversation.js'].includes(local(src))) {

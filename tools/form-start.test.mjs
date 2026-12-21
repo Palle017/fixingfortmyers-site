@@ -59,6 +59,6 @@ test('first form interaction sends form_start and form_started once per page loa
 
 test('request-form-v1.js cache tag was bumped with the form-start fix', () => {
   const html = read('request-a-repair.html') + read('index.html');
-  assert.match(html, /request-form-v1\.js\?v=20261214-draft-save/);
+  assert.match(html, /request-form-v1\.js\?v=20261221-garage/);
   assert.match(html, /site\.js\?v=20261116-form-start/);
 });
