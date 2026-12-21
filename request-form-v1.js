@@ -81,7 +81,9 @@
   // Accept the way people (and phone autofill) type numbers: "(239) 555-0100", "239-555-0100",
   // "239.555.0100", "+1 239 555 0100", "1-239-555-0100". Send the canonical 10 digits or +1 plus 10 digits.
   const normalizePhone = value => {
-    const raw = String(value).trim(), compact = raw.replace(/[\s().-]/g, '');
+    // Contact cards and messaging apps can paste nonbreaking hyphens or typographic
+    // dashes. Strip separators only. Keep letters and extensions for validation.
+    const compact = String(value).replace(/[\s().\u2010-\u2015\u2212-]/g, '');
     return /^1[0-9]{10}$/.test(compact) ? '+' + compact : compact;
   };
   const rules = {

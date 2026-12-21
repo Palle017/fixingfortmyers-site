@@ -15,8 +15,11 @@ const formPages = html.filter(page => /id="bookingForm"/.test(read(page)));
 // The current version tag is the one the main request page ships.
 const current = tagsOf('request-a-repair.html')[0];
 
-const accepted = ['(239) 555-0123', '239-555-0123', '+1 (239) 555-0123', '2395550123'];
-const rejected = ['239-555-012', '555-0123', '239555012', 'abc-def-ghij', '239-555-01ab', 'call me'];
+const accepted = ['(239) 555-0123', '239-555-0123', '+1 (239) 555-0123', '2395550123',
+  '+1\u202f(239)\u00a0555\u20110123', '239\u2013555\u20130123', '(239) 555\u20100123',
+  '239\u2014555\u20140123', '239\u2212555\u22120123'];
+const rejected = ['239-555-012', '555-0123', '239555012', 'abc-def-ghij', '239-555-01ab', 'call me',
+  '+44 239\u2011555\u20110123', '239\u2013555\u2013012', '239\u2011555\u20110123 ext 8', '239\u2013555\u2013O123'];
 
 function validator(t, page) {
   const errors = [], virtualConsole = new VirtualConsole();
@@ -53,7 +56,5 @@ for (const page of scriptPages) test(`${page}: phone field accepts common format
 for (const page of formPages) test(`${page}: request form loads request-form-v1.js once with the current version tag`, () => {
   const tags = tagsOf(page);
   assert.equal(tags.length, 1);
-  // Only the dedicated page requires the readiness change. The frozen homepage
-  // still uses the November version that accepts phone autofill formats.
-  assert.ok(tags[0] === current || (page === 'index.html' && tags[0] === '20261116-form-start'));
+  assert.equal(tags[0], current);
 });
