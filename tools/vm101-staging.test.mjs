@@ -1,6 +1,6 @@
 // Real loopback HTTP and abrupt-process tests against the existing Node receiver.
 // Synthetic state only; no hosted API, messages, calendar or paid inference is contacted.
-import test from 'node:test';
+import test, {after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,9 +19,15 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ORIGIN = 'http://127.0.0.1:28795';
 const payload = () => ({name: 'Synthetic VM101 Migration', phone: '2395550100',
   vehicle: '2015 Honda Civic', details: 'Synthetic staging test: brakes squeal.', smsConsent: false, website: ''});
-function directory(t) {
+// Windows locks open SQLite files. The file hook runs after each test's
+// child processes and database handles have been closed by its t.after hooks.
+const temporaryDirectories = [];
+after(() => {
+  for (const dir of temporaryDirectories) fs.rmSync(dir, {recursive: true, force: true});
+});
+function directory() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-vm101-'));
-  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  temporaryDirectories.push(dir);
   return dir;
 }
 async function start(t, dir, extra = {}) {

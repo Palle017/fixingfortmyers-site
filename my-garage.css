@@ -1,0 +1,110 @@
+@font-face{font-family:Barlow;src:url('/assets/fonts/barlow-400-latin.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:Barlow;src:url('/assets/fonts/barlow-700-latin.woff2') format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:'Russo One';src:url('/assets/fonts/russo-one-400-latin.woff2') format('woff2');font-display:swap}
+
+:root {
+  color-scheme:dark;
+  --bg:#0b1119;
+  --surface:#111e2b;
+  --line:#30485d;
+  --muted:#b6cbdc;
+  --ice:#82d7ff;
+  --blue:#43beff;
+  --accent:#ff9b65;
+}
+* {box-sizing:border-box;min-width:0}
+[hidden] {display:none!important}
+body {margin:0;background:var(--bg);color:#f5f9ff;font:1.0625rem/1.5 Barlow,Arial,sans-serif;overflow-wrap:anywhere}
+a {color:var(--ice);text-underline-offset:.2em}
+a:hover {color:white}
+button,input,select,textarea {font:inherit;font-size:max(1rem,16px);color:inherit;line-height:1.4}
+button,summary,select {cursor:pointer}
+:focus-visible {outline:3px solid var(--accent);outline-offset:4px}
+:disabled {cursor:wait;opacity:.7}
+.shell {width:min(70rem,calc(100% - 2rem));margin-inline:auto}
+.bar,.actions,.fine-print {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem 1rem}
+header {border-bottom:1px solid var(--line);background:#0e1b28}
+header .bar {padding-block:1rem}
+.brand {display:flex;align-items:center;gap:.6rem;color:white;font:1.05rem/1.1 'Russo One',Arial,sans-serif;text-decoration:none}
+.brand img {width:2.5rem;height:auto}
+.brand strong {color:var(--blue);font-weight:400}
+.brand small {display:block;margin-top:.2rem;color:var(--muted);font:700 .56rem/1.3 Barlow,Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase}
+.call,.text-link {display:inline-flex;align-items:center;min-height:44px;font-size:1rem;font-weight:700}
+.call span {display:none;margin-left:.25rem}
+.page-title {margin-block:1.5rem 1.25rem}
+h1,h2,h3,p,ol {margin:0}
+h1 {font:clamp(2rem,5vw,3.5rem)/1.1 'Russo One',Arial,sans-serif;letter-spacing:-.035em}
+h1:after {content:'';display:block;width:3rem;height:.22rem;margin-top:.65rem;background:var(--blue)}
+h2,h3 {font-weight:700;line-height:1.17;letter-spacing:-.02em}
+h2 {font-size:1.5rem}
+h3 {font-size:1.25rem}
+p:not(:empty) {margin-top:.7rem}
+.hint,label span,.fine-print,#account-name,time {font-size:.95rem;color:var(--muted);font-weight:400}
+.status:not(:empty),.notice {padding:.75rem 1rem;background:#18364d;border-left:3px solid var(--blue);border-radius:3px;color:#e8f4ff}
+.status.error:not(:empty) {background:#412623;border-color:var(--accent);color:#ffe3d2}
+#garage-status:not(:empty),#retry-session,#claim {margin-bottom:1rem}
+.panel {background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.pad {padding:clamp(1rem,3vw,1.75rem)}
+.welcome {display:grid;overflow:hidden}
+.welcome .pad {display:flex;flex-direction:column;align-items:flex-start;justify-content:center}
+.welcome h2 {font-size:clamp(1.65rem,3vw,2rem)}
+.welcome .text-link {margin-top:1rem}
+.photo {width:100%;height:clamp(10rem,50vw,20rem);object-fit:cover;align-self:stretch}
+#google-button {min-height:44px;margin:1.5rem 0 1rem}
+#sign-in {width:100%}
+#claim {border-color:#3074a2;background:#102b3e}
+.actions {justify-content:flex-start}
+.dashboard {display:grid;gap:1rem;align-items:start}
+button {background:var(--blue);color:#06121e;border:1px solid transparent;padding:.65rem 1rem;min-height:46px;border-radius:6px;font-weight:700}
+button:hover:not(:disabled) {background:var(--ice)}
+.quiet {background:transparent;color:var(--ice);border-color:#48718c}
+.quiet:hover:not(:disabled) {background:#23465e}
+form>button,form>.bar,form>.actions {margin-top:1rem}
+label {display:block;margin:1rem 0 .35rem;font-weight:700;font-size:1rem}
+input,textarea,select {display:block;width:100%;max-width:100%;min-height:48px;padding:.7rem;border:1px solid #7290a6;border-radius:6px;background:#09131d}
+textarea {resize:vertical}
+::placeholder {color:#a0b7ca;opacity:1}
+summary {min-height:46px;color:var(--ice);padding:.65rem 0;font-weight:700}
+summary:hover {color:#fff}
+details {margin-top:1rem;border-top:1px solid var(--line)}
+details:not([open]) {margin-bottom:-.45rem}
+details[open] summary {padding-bottom:0}
+ol {list-style:none;padding:0}
+#history-list li {position:relative;margin-left:.3rem;padding:0 0 1.25rem 1.2rem;border-left:1px solid #47667e}
+#history-list li:first-child {margin-top:1rem}
+#history-list li:last-child {border-left-color:transparent;padding-bottom:0}
+#history-list li:before {content:'';position:absolute;left:-.32rem;top:.5rem;width:.57rem;height:.57rem;border-radius:50%;background:var(--blue)}
+#history-list p,#messages p {margin-top:.2rem;white-space:pre-wrap}
+#history-list time {font-weight:700;color:var(--ice)}
+#request-status {color:var(--ice);font-weight:700}
+#concern {white-space:pre-wrap}
+.message-title {margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--line)}
+#messages {display:flex;flex-direction:column;gap:.8rem;max-height:min(26rem,50vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+#messages:empty {display:none}
+#messages:not(:empty) {margin-top:1rem}
+#messages li {align-self:flex-start;max-width:92%;padding:.7rem 1rem;background:#223749;border-radius:10px 10px 10px 0}
+#messages .customer {align-self:flex-end;background:#14466a;border-radius:10px 10px 0 10px}
+#messages strong,#messages time {display:inline-block;font-size:.875rem}
+#messages strong {color:#e8f7ff;margin-right:.65rem}
+#messages time {color:#cee3f3}
+.fine-print {padding-block:1.5rem 3rem}
+.fine-print a {display:inline-flex;align-items:center;min-height:44px}
+@media(min-width:36rem) {
+  .shell {width:min(70rem,calc(100% - 4rem))}
+  .brand {font-size:1.35rem}
+  .brand img {width:3rem}
+  .brand small {font-size:.66rem;letter-spacing:.17em}
+  .call span {display:inline}
+  .page-title {margin-block:2.5rem 1.75rem}
+}
+@media(min-width:52rem) {
+  .welcome {grid-template-columns:1fr 1fr}
+  .welcome .pad {padding:clamp(2rem,4vw,3.5rem)}
+  .photo {height:100%;min-height:20rem}
+  .dashboard {grid-template-columns:minmax(18rem,2fr) minmax(0,3fr);grid-template-rows:max-content 1fr;gap:1.25rem}
+  #repairs {grid-column:2;grid-row:1 / span 2}
+  #history {grid-column:1;grid-row:2}
+  #claim-form {display:grid;grid-template-columns:1fr auto;column-gap:1rem}
+  #claim-form label,#claim-form .status {grid-column:1/-1}
+  #claim-form .actions {margin:0}
+}

@@ -25,3 +25,6 @@
 #contact [hidden]{display:none!important}
 .repair-dialog__call{display:inline-flex;align-items:center;min-height:44px;margin-right:auto;padding:0 8px;color:#98dbff;font-size:1rem;font-weight:700;text-decoration:underline;text-underline-offset:4px}
 #bookingForm.intake-v1 #request-service-label{margin:.25rem 0 1rem;padding:.5rem .75rem;border-left:3px solid #58c6ff;background:#162a3b;color:#d5efff;font-size:1rem;font-weight:600;line-height:1.4}
+.pt-layout-header #garage-link:not([hidden]){display:flex;align-items:center;min-height:48px;white-space:nowrap;color:#82d7ff;font-size:14px;font-weight:700}
+#contact #request-garage{margin-top:1rem;min-height:48px;border:1px solid #82d7ff;color:#82d7ff;background:#112333;white-space:normal;cursor:pointer}
+#contact #request-garage:focus-visible{outline:3px solid #82d7ff;outline-offset:3px}

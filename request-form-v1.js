@@ -289,7 +289,7 @@
   };
   form.addEventListener('input', clearStatus);
   form.addEventListener('change', clearStatus);
-  const confirm = (data, receipt) => {
+  const confirm = (data, receipt, claim) => {
     if (offer) offer.hidden = true;
     const done = $('request-done'), heading = $('request-done-heading');
     heading.textContent = 'Request received.';
@@ -316,6 +316,10 @@
       reference.className = 'request-hint';
       reference.textContent = `Request reference: ${receipt.id.trim()}`;
       done.append(reference);
+      if (claim) {
+        try { window.PT_GARAGE?.offer(done, receipt.id.trim(), claim); }
+        catch { /* The guest receipt always stands on its own. */ }
+      }
     }
     draftDone = true;
     savedAttempt = null;
@@ -343,7 +347,7 @@
     const data = payload(), fingerprint = JSON.stringify(data);
     if (!attempt || attempt.fingerprint !== fingerprint) attempt = {
       fingerprint, data: {...data, submitted_at: new Date().toISOString()},
-      key: newRequestKey()
+      key: newRequestKey(), prepareClaim: true
     };
     savedAttempt = {fingerprint, key: attempt.key, submitted_at: attempt.data.submitted_at};
     saveDraftBeforeSend();
@@ -376,6 +380,14 @@
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
+      // Do not re-key a failed or restored draft, or put the proof in the draft.
+      if (current.prepareClaim && window.PT_GARAGE) {
+        current.prepareClaim = false;
+        try {
+          current.claim = await window.PT_GARAGE.newClaim();
+          current.data.garageClaimHash = current.claim.hash;
+        } catch { /* Unsupported Web Crypto still allows ordinary guest intake. */ }
+      }
       track('form_submit_attempt');
       const response = await fetch(endpoint, {
         method:'POST', headers:{'Content-Type':'application/json', 'Idempotency-Key':current.key},
@@ -384,7 +396,8 @@
       if (!response.ok) throw new Error('http_failure');
       const receipt = await response.json();
       if (receipt?.ok !== true || receipt.received !== true || typeof receipt.id !== 'string' || !receipt.id.trim()) throw new Error('unacknowledged');
-      confirm(current.data, receipt);
+      confirm(current.data, receipt, current.claim);
+      attempt = null;
     } catch (_) {
       status.textContent = (navigator.onLine === false ? 'You appear to be offline. ' : controller.signal.aborted ? 'This is taking longer than expected. ' : '') +
         'We could not confirm your request. Your details are still here. Retry this request, or call (239) 397-2048.';

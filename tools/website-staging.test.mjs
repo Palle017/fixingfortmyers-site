@@ -49,6 +49,14 @@ test('conversation staging stays on its inactive fallback without copying a live
     assert.equal(fs.existsSync(path.join(output,name)),false,name + ': transport stays outside static staging');
 });
 
+test('My Garage is inert in static staging, including receipt handoff and sign-in', t => {
+  const {d} = browser(t,'my-garage.html');
+  assert.equal(d.getElementById('garage').hidden,true);
+  assert.equal(d.getElementById('garage-unavailable').hidden,false);
+  for (const name of ['my-garage.js','my-garage-config.js']) assert.equal(fs.existsSync(path.join(output,name)),false);
+  for (const page of ['index.html','request-a-repair.html']) assert.equal(browser(t,page).d.getElementById('garage-link').hidden,true);
+});
+
 test('every staged page has guard first, noindex, visible labeling, isolated resources and no production publication files', () => {
   const pages = fs.readdirSync(output).filter(name => name.endsWith('.html'));
   assert.deepEqual(pages.sort(),fs.readdirSync(root).filter(name => name.endsWith('.html') && !/^google[a-f0-9]+\.html$/i.test(name)).sort());

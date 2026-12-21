@@ -152,7 +152,8 @@ test('every public content page keeps its exact approved path for page-level rep
   for(const node of privatePage.querySelectorAll('[src],[href]'))assert.doesNotMatch(node.getAttribute('src')||node.getAttribute('href'),/^(?:https?:)?\/\//,'private page has no third-party assets or links');
   assert.equal(privatePage.querySelector('meta[name="referrer"]').content,'no-referrer');
   privateDom.window.close();
-  const pages=fs.readdirSync(root).filter(file=>file.endsWith('.html') && file!=='404.html' && file!=='customer-conversation.html' && !/^google[a-z0-9]+\.html$/.test(file));
+  // The authenticated Garage has its own privacy regression tests and no site script.
+  const pages=fs.readdirSync(root).filter(file=>file.endsWith('.html') && file!=='404.html' && file!=='customer-conversation.html' && file!=='my-garage.html' && !/^google[a-z0-9]+\.html$/.test(file));
   for(const file of pages){
     const x=setup(t,{url:'https://fixingfortmyers.com/'+file}); await settle();
     assert.equal(x.w.PT_ANALYTICS_STATUS.page,file==='index.html'?'/':'/'+file.replace(/\.html$/,''),file);
