@@ -30,3 +30,9 @@ Read `docs/BOOKING-ROLLOUT-RUNBOOK.md` for execution order and `docs/BOOKING-REL
 - New backend writes require the real Google authorization and exact Site/D1 deployment; mocked tests do not establish production function. Preserve lead before tentative event, no confirmed appointment unless Tony actually verbally confirmed.
 - Do not send real customer messages, invoices, call providers, create calendar events, switch paid tiers, or mutate production D1 without an owner-approved specific test/deploy process.
 - Record exact receipts/commits/remaining gates; never claim a background job succeeded without independent readback. Preserve existing customer data.
+
+## Finish your git work
+
+Before you end a task: commit your work to a branch, check it for secrets, push it, and open a PR. Never leave uncommitted files. Before you start a task, finish or report any open branch on the same topic. Keep one branch per task.
+
+_Source: wording proposed by Claude and approved by Raj on 2026-12-22 with "Yes go aheaf" (project message cmsg_01Y8RZH6or2qdQPGDYnQwFCuHKsi2mSK28XGZnK2iu7JF7)._
