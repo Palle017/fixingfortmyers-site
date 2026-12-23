@@ -34,6 +34,130 @@ def save_run(root, observed, records, attempts=None, number=0):
 
 
 class VisibleFairnessTests(unittest.TestCase):
+    def test_single_slot_prefers_top_new_changed_or_reset_preview_to_old_backlog(self):
+        backlog = [row(i, 'Synthetic older 3d Same') for i in range(10)]
+        for previous in (None, 'Synthetic top 2h Previous', 'Synthetic top 2h Update'):
+            with self.subTest(previous=previous):
+                top = row(99, 'Synthetic top 1m Update')
+                checkpoint = {'records': {item['conversation_id']: {
+                    **item, 'checked_at': '2026-10-20T12:00:00Z'} for item in backlog}}
+                if previous:
+                    checkpoint['records'][top['conversation_id']] = {
+                        'label': previous, 'checked_at': '2026-10-23T11:59:00Z'}
+                inventory = {'captured_at': NOW, 'records': [top, row(50)] + backlog}
+                before = copy.deepcopy(checkpoint)
+                selected, total = choose(inventory, checkpoint, 1)
+                self.assertEqual(selected, [top])
+                self.assertEqual(total, len(inventory['records']))
+                self.assertEqual(checkpoint, before)
+
+    def test_single_slot_successful_rechecks_cannot_keep_a_new_preview_waiting(self):
+        top = row(99)
+        backlog = [row(i) for i in range(10)]
+        checkpoint = {'records': {item['conversation_id']: {
+            **item, 'checked_at': '2026-10-20T12:00:00Z'} for item in backlog}}
+        inspected = []
+        for minute in range(4):
+            now = (R.selection_time(NOW) + timedelta(minutes=minute)).isoformat()
+            inventory = {'captured_at': now, 'records': [top] + backlog}
+            selected, _ = choose(inventory, checkpoint, 1)
+            self.assertEqual(len(selected), 1)
+            item = selected[0]
+            inspected.append(item)
+            checkpoint['records'][item['conversation_id']] = {**item, 'checked_at': now}
+        self.assertEqual(inspected, [top] + backlog[:3])
+
+    def single_slot_pass(self, root, minute, records, checkpoint, failing=None):
+        now = (R.selection_time(NOW) + timedelta(minutes=minute)).isoformat()
+        inventory = {'captured_at': now, 'records': records}
+        history, _ = R.selection_history(root, now)
+        evidence = {'format': 'beside-selection-attempts/v1', 'attempts': []}
+        before = copy.deepcopy(checkpoint)
+        selected, _ = R.fair_visible_selection(inventory, checkpoint, 1, history, evidence=evidence)
+        self.assertEqual(len(selected), 1)
+        item = selected[0]
+        folder = save_run(root, now, records)
+        def persist(value):
+            (folder / 'selection-attempts.json').write_text(json.dumps(value))
+        def read(cid):
+            if item == failing:
+                raise R.ScanError('SOURCE_IDENTITY_MISMATCH')
+            return {'conversation_id': cid}
+        with mock.patch.object(R, 'stamp', return_value=now):
+            captures, _ = R.read_threads(selected, lambda cid: R.read_with_selection_evidence(
+                cid, read, evidence, persist), lambda: 600, lambda: None)
+        self.assertEqual(checkpoint, before)
+        self.assertEqual(len(evidence['attempts']), 1)
+        if captures:
+            checkpoint['records'][item['conversation_id']] = {**item, 'checked_at': now}
+        return item
+
+    def test_single_slot_rotates_old_rechecks_during_continuous_changes_and_arrivals(self):
+        backlog = [row(i, 'Synthetic older 3d Same') for i in range(4)]
+        for same_id in (True, False):
+            with self.subTest(same_id=same_id), tempfile.TemporaryDirectory() as root:
+                checkpoint = {'records': {item['conversation_id']: {
+                    **item, 'checked_at': '2026-10-20T12:00:00Z'} for item in backlog}}
+                for minute in range(8):
+                    top = row(50 if same_id else 50 + minute, 'Synthetic change ' + str(minute))
+                    selected = self.single_slot_pass(root, minute, [top] + backlog, checkpoint)
+                    self.assertEqual(selected, backlog[minute // 2] if minute % 2 else top)
+
+    def test_single_slot_failed_front_rotates_without_advancing_its_checkpoint(self):
+        bad, valid, old = row(1), row(2), row(3)
+        previous = {'label': 'Synthetic previous', 'checked_at': '2026-10-21T12:00:00Z'}
+        checkpoint = {'records': {bad['conversation_id']: dict(previous), old['conversation_id']: {
+            **old, 'checked_at': '2026-10-20T12:00:00Z'}}}
+        with tempfile.TemporaryDirectory() as root:
+            for minute, expected in enumerate([bad, old, valid, bad]):
+                selected = self.single_slot_pass(root, minute, [bad, valid, old], checkpoint, failing=bad)
+                self.assertEqual(selected, expected)
+                self.assertEqual(checkpoint['records'][bad['conversation_id']], previous)
+
+    def test_single_slot_untried_row_wins_a_tie_with_a_failed_front_row(self):
+        bad, valid = row(1), row(2)
+        checkpoint = {'records': {}}
+        with tempfile.TemporaryDirectory() as root:
+            for minute, expected in enumerate([bad, valid]):
+                selected = self.single_slot_pass(root, minute, [bad, valid], checkpoint, failing=bad)
+                self.assertEqual(selected, expected)
+                self.assertNotIn(bad['conversation_id'], checkpoint['records'])
+
+    def test_single_slot_uses_oldest_due_then_unchanged_probe_without_fresh_previews(self):
+        relative = row(1, 'Synthetic item 3h Same')
+        stable = row(2)
+        inventory = {'captured_at': NOW, 'records': [relative, stable]}
+        checkpoint = {'records': {
+            relative['conversation_id']: {'label': 'Synthetic item 2h Same', 'checked_at': '2026-10-23T11:00:00Z'},
+            stable['conversation_id']: {**stable, 'checked_at': '2026-10-23T10:00:00Z'}}}
+        self.assertEqual(choose(inventory, checkpoint, 1), ([stable], 1))
+        checkpoint['records'][stable['conversation_id']]['checked_at'] = '2026-10-23T11:58:00Z'
+        self.assertEqual(choose(inventory, checkpoint, 1), ([relative], 1))
+        checkpoint['records'][relative['conversation_id']]['checked_at'] = '2026-10-23T11:59:00Z'
+        self.assertEqual(choose(inventory, checkpoint, 1), ([stable], 0))
+
+    def test_fresh_turn_needs_a_valid_attempt_and_scope_matches_selection(self):
+        top, old = row(90), row(1)
+        inventory = {'captured_at': NOW, 'records': [top, old]}
+        checkpoint = {'records': {old['conversation_id']: {**old, 'checked_at': '2026-10-20T12:00:00Z'}}}
+        with tempfile.TemporaryDirectory() as root:
+            folder = save_run(root, '2026-10-23T11:00:00Z', [row(99)])
+            prior = {'format': 'beside-selection-attempts/v1', 'attempts': [], 'single_slot_fresh': True}
+            for attempted_at, expected in ((None, top), ('2026-10-24T00:00:00Z', top), (NOW, old)):
+                if attempted_at:
+                    prior['attempts'] = [{'conversation_id': row(99)['conversation_id'],
+                                          'attempted_at': attempted_at, 'outcome': 'started'}]
+                (folder / 'selection-attempts.json').write_text(json.dumps(prior))
+                history, _ = R.selection_history(root, NOW)
+                evidence = {}
+                selected, total = R.fair_visible_selection(inventory, checkpoint, 1, history, evidence=evidence)
+                self.assertEqual((selected, total), ([expected], 1))
+                scope = R.selection_scope(1, evidence)
+                self.assertIn('new or changed preview' if expected == top else 'oldest due', scope)
+                self.assertNotIn('first slot', scope)
+            self.assertEqual(choose(inventory, checkpoint, 2, history), ([old, top], 1))
+            self.assertIn('first slot', R.selection_scope(2, {}))
+
     def test_oldest_due_visible_sample_gets_slot_with_25_changed_previews(self):
         changed = [row(i) for i in range(25)]
         old = row(90, 'Synthetic older 3d Same preview')
