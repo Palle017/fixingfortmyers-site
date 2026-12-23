@@ -381,6 +381,7 @@
     status.textContent = 'Sending your request. Keep this page open.';
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
+    let awaitingReceipt = false;
     try {
       // Do not re-key a failed or restored draft, or put the proof in the draft.
       if (current.prepareClaim && window.PT_GARAGE) {
@@ -390,17 +391,22 @@
           current.data.garageClaimHash = current.claim.hash;
         } catch { /* Unsupported Web Crypto still allows ordinary guest intake. */ }
       }
+      const body = JSON.stringify(current.data);
       track('form_submit_attempt');
+      awaitingReceipt = true;
+      form.dispatchEvent(new Event('pt:submit-attempted'));
       const response = await fetch(endpoint, {
         method:'POST', headers:{'Content-Type':'application/json', 'Idempotency-Key':current.key},
-        body:JSON.stringify(current.data), credentials:'omit', referrerPolicy:'no-referrer', signal:controller.signal
+        body, credentials:'omit', referrerPolicy:'no-referrer', signal:controller.signal
       });
       if (!response.ok) throw new Error('http_failure');
       const receipt = await response.json();
       if (receipt?.ok !== true || receipt.received !== true || typeof receipt.id !== 'string' || !receipt.id.trim()) throw new Error('unacknowledged');
+      awaitingReceipt = false;
       confirm(current.data, receipt, current.claim);
       attempt = null;
     } catch (_) {
+      if (awaitingReceipt) form.dispatchEvent(new Event('pt:submit-unconfirmed'));
       status.textContent = (navigator.onLine === false ? 'You appear to be offline. ' : controller.signal.aborted ? 'This is taking longer than expected. ' : '') +
         'We could not confirm your request. Your details are still here. Retry this request, or call (239) 397-2048.';
       submit.textContent = 'Retry request';
