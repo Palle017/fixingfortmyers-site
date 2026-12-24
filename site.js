@@ -99,6 +99,7 @@
     '/repair-guide-ac-warm-at-idle', '/repair-guide-battery-keeps-dying', '/repair-guide-car-overheating',
     '/repair-guide-diagnosis-before-parts',
     '/repair-guide-car-wont-start', '/repair-guide-ecu-tcm-programming', '/repair-guide-flashing-check-engine-light',
+    '/repair-guide-crooked-steering-wheel',
     '/repair-guide-thud-over-bumps',
     '/repair-guides', '/request-a-repair', '/request-received', '/sms-terms',
     '/suspension-steering-repair-fort-myers', '/transmission-repair-cape-coral', '/transmission-repair-fort-myers',
@@ -220,6 +221,7 @@
   const servicePages = {'auto-repair-alva-buckingham':'diagnostics','auto-repair-bonita-springs':'diagnostics','auto-repair-estero-san-carlos-park':'diagnostics','auto-repair-fort-myers-beach-iona':'diagnostics','auto-repair-pine-island':'diagnostics','auto-diagnostics-fort-myers':'diagnostics','check-engine-light-diagnosis-fort-myers':'diagnostics','ac-repair-fort-myers':'ac','brake-repair-fort-myers':'brakes','auto-electrical-repair-fort-myers':'electrical','no-start-diagnosis-fort-myers':'no-start','battery-replacement-fort-myers':'battery','engine-repair-cape-coral':'engine','engine-repair-fort-myers':'engine','transmission-repair-fort-myers':'transmission','module-programming-fort-myers':'programming','diesel-repair-fort-myers':'diesel','diesel-repair-lehigh-acres':'diesel','oil-change-fort-myers':'maintenance','repair-guide-car-wont-start':'no-start','repair-guide-ac-warm-at-idle':'ac','repair-guide-battery-keeps-dying':'battery'};
   servicePages['repair-guide-car-shakes-when-braking'] = 'brakes';
   Object.assign(servicePages,{'repair-guide-ecu-tcm-programming':'programming','cooling-system-repair-fort-myers':'cooling','repair-guide-car-overheating':'cooling','repair-guide-flashing-check-engine-light':'diagnostics','walnut-blasting-fort-myers':'walnut','paint-correction-detailing-fort-myers':'detailing','detailing-fort-myers':'detailing','engine-rebuild-vs-replacement-fort-myers':'engine','engine-knocking-noise-fort-myers':'engine','transmission-repair-cape-coral':'transmission','transmission-repair-fort-myers':'transmission','transmission-slipping-fort-myers':'transmission','alternator-starter-repair-fort-myers':'electrical','blue-smoke-burning-oil-fort-myers':'engine','head-gasket-overheating-damage-fort-myers':'cooling','fuel-system-repair-fort-myers':'diagnostics','pre-purchase-inspection-fort-myers':'diagnostics'});
+  servicePages['repair-guide-crooked-steering-wheel'] = 'diagnostics';
   servicePages['repair-guide-thud-over-bumps'] = 'diagnostics';
   servicePages['repair-guide-diagnosis-before-parts'] = 'diagnostics';
   const validService = key => typeof key === 'string' && Object.hasOwn(services,key);
