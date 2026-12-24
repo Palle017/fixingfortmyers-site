@@ -97,6 +97,7 @@
     '/parts', '/pre-purchase-inspection-fort-myers', '/privacy-policy', '/race-car-modifications-fort-myers',
     '/repair-guide-car-shakes-when-braking',
     '/repair-guide-ac-warm-at-idle', '/repair-guide-battery-keeps-dying', '/repair-guide-car-overheating',
+    '/repair-guide-lifetime-transmission-fluid',
     '/repair-guide-diagnosis-before-parts',
     '/repair-guide-car-wont-start', '/repair-guide-ecu-tcm-programming', '/repair-guide-flashing-check-engine-light',
     '/repair-guide-thud-over-bumps',
@@ -221,6 +222,7 @@
   servicePages['repair-guide-car-shakes-when-braking'] = 'brakes';
   Object.assign(servicePages,{'repair-guide-ecu-tcm-programming':'programming','cooling-system-repair-fort-myers':'cooling','repair-guide-car-overheating':'cooling','repair-guide-flashing-check-engine-light':'diagnostics','walnut-blasting-fort-myers':'walnut','paint-correction-detailing-fort-myers':'detailing','detailing-fort-myers':'detailing','engine-rebuild-vs-replacement-fort-myers':'engine','engine-knocking-noise-fort-myers':'engine','transmission-repair-cape-coral':'transmission','transmission-repair-fort-myers':'transmission','transmission-slipping-fort-myers':'transmission','alternator-starter-repair-fort-myers':'electrical','blue-smoke-burning-oil-fort-myers':'engine','head-gasket-overheating-damage-fort-myers':'cooling','fuel-system-repair-fort-myers':'diagnostics','pre-purchase-inspection-fort-myers':'diagnostics'});
   servicePages['repair-guide-thud-over-bumps'] = 'diagnostics';
+  servicePages['repair-guide-lifetime-transmission-fluid'] = 'transmission';
   servicePages['repair-guide-diagnosis-before-parts'] = 'diagnostics';
   const validService = key => typeof key === 'string' && Object.hasOwn(services,key);
   const requestedService = new URLSearchParams(location.search).get('service');
