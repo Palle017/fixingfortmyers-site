@@ -24,26 +24,35 @@
     } catch (_) { return false; }
   };
   const analyticsUrlSafe = stripClick();
-  const leadAttribution = (() => {
+  // Campaigns belong to the arrival, not every subsequent page in the tab.
+  const arrivalChannel = (() => {
     const campaign = param('utm_source'), medium = param('utm_medium'), name = param('utm_campaign');
     const paid = (validClick(click) && (!campaign || campaign === 'google')) ||
       (campaign === 'google' && ['cpc','ppc','paid_search','paidsearch'].includes(medium)) || campaign === 'google_ads';
+    const localPosts = new Map([['mobile_no_start_a','no_start'], ['walnut_a','walnut'], ['major_b','major']]);
+    const post = name === 'local_free_202610' && localPosts.get(param('utm_content'));
     let source = '';
     if (paid) {
       const group = [param('utm_content'), name].find(value => groups.includes(value));
       source = group ? 'google_ads_'+group : 'google_ads';
-    } else if (campaign === 'google' && name === 'gbp') source = 'gbp';
+    } else if (post && campaign === 'google' && medium === 'organic') source = 'gbp_' + post;
+    else if (post && campaign === 'nextdoor' && medium === 'organic_social') source = 'nextdoor_' + post;
+    else if (campaign === 'google' && name === 'gbp') source = 'gbp';
     else if (campaign === 'google' && medium === 'organic') source = 'google_organic';
     else if (campaign) source = channels.has(campaign) ? campaign : 'other';
     try {
       const host = new URL(document.referrer).hostname.toLowerCase();
-      const internal = host.replace(/^www\./, '') === location.hostname.replace(/^www\./, '');
-      const domains = [['gemini.google.com','gemini'],['chatgpt.com','chatgpt'],['chat.openai.com','chatgpt'],['perplexity.ai','perplexity'],['claude.ai','claude'],['google.com','google'],['bing.com','bing'],['facebook.com','facebook'],['instagram.com','instagram']];
+      const internal = host === 'fixingfortmyers.com' || host.endsWith('.fixingfortmyers.com') || host === location.hostname;
+      const domains = [['gemini.google.com','gemini'],['chatgpt.com','chatgpt'],['chat.openai.com','chatgpt'],['perplexity.ai','perplexity'],['claude.ai','claude'],['google.com','google'],['bing.com','bing'],['facebook.com','facebook'],['instagram.com','instagram'],['nextdoor.com','nextdoor']];
       if (!source && !internal) {
         source = domains.find(([domain]) => host === domain || host.endsWith('.' + domain))?.[1] || 'other';
         if (source === 'google' && ['google.com','www.google.com'].includes(host)) source = 'google_organic';
       }
     } catch (_) { /* Empty or invalid referrers do not erase a known session source. */ }
+    return source;
+  })();
+  const leadAttribution = (() => {
+    let source = arrivalChannel;
     let gclid = source.startsWith('google_ads') && validClick(click) ? click : '';
     try {
       if (!source) {
@@ -59,8 +68,8 @@
     } catch (_) { /* A blocked store still permits attribution on the landing page. */ }
     return Object.freeze({channel:source || 'direct', ...(gclid ? {gclid} : {})});
   })();
-  // Attribution only accompanies a private form submission. The metrics API
-  // and GA4 receive a coarse category, never a click ID or campaign string.
+  // Only the private form submission can carry a click ID. Analytics uses
+  // fixed categories and never forwards the original campaign text.
   // The request page restores its local draft before site.js loads. Resolve
   // metadata at send time and never add it to the durable draft fingerprint.
   window.PT_REQUEST_ATTRIBUTION = (key, retry) => {
@@ -155,9 +164,45 @@
     ? metricPath === '/request-a-repair' && param('utm_content') === 'callback' ? 'profile_callback'
       : metricPath === '/' ? 'profile_home' : ''
     : '';
+  // Use GA4's native acquisition fields before its first hit. Only validated
+  // channel codes enter this function. Never pass URLs, click IDs or free text.
+  function googleCampaign(channel) {
+    if (!channel || channel === 'direct') return null;
+    if (channel.startsWith('google_ads')) {
+      const result = {campaign_source:'google', campaign_medium:'cpc', campaign_name:'google_ads'};
+      if (channel !== 'google_ads') result.campaign_content = channel.slice('google_ads_'.length);
+      return result;
+    }
+    if (channel === 'gbp' || channel.startsWith('gbp_')) {
+      const result = {campaign_source:'google', campaign_medium:'organic', campaign_name:'gbp'};
+      const content = profileEntry || channel.slice('gbp_'.length);
+      if (content) result.campaign_content = content;
+      return result;
+    }
+    if (channel === 'google_organic') return {campaign_source:'google', campaign_medium:'organic'};
+    if (channel === 'bing' || channel === 'google') {
+      const tagged = param('utm_source') === channel;
+      const medium = param('utm_medium');
+      const paid = ['cpc','ppc','paid_search','paidsearch'].includes(medium);
+      const fallback = tagged ? 'unknown' : channel === 'bing' ? 'organic' : 'referral';
+      return {campaign_source:channel, campaign_medium:tagged && paid ? 'cpc' :
+        tagged && ['organic','referral'].includes(medium) ? medium : fallback};
+    }
+    if (channel === 'facebook' || channel === 'instagram' || channel.startsWith('nextdoor')) {
+      const paidSocial = ['paid_social','paidsocial','cpc'].includes(param('utm_medium')) && param('utm_source') === channel;
+      const result = {campaign_source:channel.split('_')[0], campaign_medium:paidSocial ? 'paid_social' : 'social'};
+      if (channel.startsWith('nextdoor_')) result.campaign_content = channel.slice('nextdoor_'.length);
+      return result;
+    }
+    if (channel === 'qr') return {campaign_source:'qr', campaign_medium:'offline'};
+    if (channel === 'other' && param('utm_source')) return {campaign_source:'other', campaign_medium:'unknown'};
+    return {campaign_source:channel, campaign_medium:'referral'};
+  }
   if (gtagReady) {
     window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
     window.gtag('js', new Date());
+    const campaignFields = googleCampaign(arrivalChannel);
+    if (campaignFields) window.gtag('set', campaignFields);
     window.gtag('config', GA4_ID, {...safePage, send_page_view:false, allow_google_signals:false, allow_ad_personalization_signals:false});
     const tag = document.createElement('script');
     tag.async = true; tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + GA4_ID;

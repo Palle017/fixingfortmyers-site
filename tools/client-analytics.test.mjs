@@ -106,6 +106,56 @@ test('GA4 stays honestly unconfigured until an actual ID is provided, and never 
   }
 });
 
+test('GA4 acquisition and private repairs agree on bounded arrival sources before the first hit', t => {
+  const cases = [
+    ['', 'www.google.com', 'google_organic', 'google', 'organic'],
+    ['', 'www.bing.com', 'bing', 'bing', 'organic'],
+    ['?utm_source=bing&utm_medium=cpc', '', 'bing', 'bing', 'cpc'],
+    ['?utm_source=google&utm_medium=PRIVATE', '', 'google', 'google', 'unknown'],
+    ['?utm_source=google&utm_medium=organic&utm_campaign=gbp', '', 'gbp', 'google', 'organic', 'gbp', 'profile_home'],
+    ['request-a-repair?utm_source=google&utm_campaign=gbp&utm_content=callback', '', 'gbp', 'google', 'organic', 'gbp', 'profile_callback'],
+    ['?utm_source=google&utm_medium=organic&utm_campaign=local_free_202610&utm_content=walnut_a', '', 'gbp_walnut', 'google', 'organic', 'gbp', 'walnut'],
+    ['?utm_source=nextdoor&utm_medium=organic_social&utm_campaign=local_free_202610&utm_content=mobile_no_start_a', '', 'nextdoor_no_start', 'nextdoor', 'social', undefined, 'no_start'],
+    ['?gclid=PRIVATE_CLICK_123456789&utm_content=engine', '', 'google_ads_engine', 'google', 'cpc', 'google_ads', 'engine'],
+    ['?utm_source=google&utm_medium=cpc&utm_campaign=PRIVATE', 'www.google.com', 'google_ads', 'google', 'cpc', 'google_ads'],
+    ['?utm_source=facebook&utm_medium=paid_social', '', 'facebook', 'facebook', 'paid_social'],
+    ['', 'l.instagram.com', 'instagram', 'instagram', 'social'],
+    ['', 'chatgpt.com', 'chatgpt', 'chatgpt', 'referral'],
+    ['?utm_source=qr', '', 'qr', 'qr', 'offline'],
+    ['', 'google.com.bad.invalid', 'other', 'other', 'referral'],
+    ['?utm_source=PRIVATE&utm_medium=PRIVATE', '', 'other', 'other', 'unknown']
+  ];
+  for (const [path,host,channel,source,medium,name,content] of cases) {
+    const x = setup(t, {url:'https://fixingfortmyers.com/'+path, ga4MeasurementId:'G-TEST1234',
+      referrer: host ? 'https://'+host+'/PRIVATE?q=PRIVATE' : undefined});
+    const queue = Array.from(x.w.dataLayer);
+    const fields = queue.filter(e => e[0] === 'set');
+    assert.equal(fields.length, 1, channel);
+    const expected = {campaign_source:source, campaign_medium:medium};
+    if (name) expected.campaign_name = name;
+    if (content) expected.campaign_content = content;
+    assert.deepEqual({...fields[0][1]}, expected, channel);
+    assert.ok(queue.indexOf(fields[0]) < queue.findIndex(e => e[0] === 'config'));
+    assert.ok(queue.indexOf(fields[0]) < queue.findIndex(e => e[0] === 'event'));
+    assert.equal(x.w.PT_REQUEST_ATTRIBUTION('test',false).channel,channel);
+    assert.doesNotMatch(JSON.stringify(queue), /PRIVATE|gclid|utm_|bad\.invalid/);
+  }
+});
+
+test('GA4 does not fabricate a new campaign on direct or internal page views', t => {
+  for (const [referrer,saved,channel] of [
+    [undefined,{},'direct'],
+    ['https://dashboard.fixingfortmyers.com/',{'pt-lead-channel':'google_organic'},'google_organic'],
+    ['https://www.fixingfortmyers.com/engine-repair-fort-myers',{'pt-lead-channel':'gbp'},'gbp'],
+    [undefined,{'pt-lead-channel':'google_ads_cooling'},'google_ads_cooling']
+  ]) {
+    const x=setup(t,{referrer,saved,ga4MeasurementId:'G-TEST1234'});
+    assert.equal(Array.from(x.w.dataLayer).some(e => e[0] === 'set'),false);
+    assert.equal(x.w.PT_REQUEST_ATTRIBUTION('test',false).channel,channel);
+    assert.equal(googleEvents(x).filter(e => e[1] === 'page_view').length,1);
+  }
+});
+
 test('configured GA4 sends one sanitized page view and reports only tag loading, not confirmed collection', async t => {
   const x = setup(t,{
     url:'https://fixingfortmyers.com/transmission-repair-fort-myers.html?utm_source=PRIVATE_CAMPAIGN&name=PRIVATE_NAME#PRIVATE_FRAGMENT',
