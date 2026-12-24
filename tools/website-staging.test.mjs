@@ -39,6 +39,16 @@ function browser(t, page = 'index.html', host = 'https://staging.fixingfortmyers
   return {w,d,enter,submit};
 }
 
+test('oil planner works on the isolated build and makes no external requests', t => {
+  const {d, enter} = browser(t, 'oil-change-fort-myers.html');
+  enter('oil-trip', 'short');
+  enter('oil-tow', 'often');
+  d.getElementById('oil-review').click();
+  assert.equal(d.getElementById('oil-results').hidden, false);
+  assert.match(d.getElementById('oil-tips').textContent, /towing/);
+  assert.equal(d.getElementById('oil-qualify').querySelector('a').getAttribute('href'), '/request-a-repair?service=maintenance&offer=liquimoly-labor50');
+});
+
 test('conversation staging stays on its inactive fallback without copying a live transport', t => {
   if (!fs.existsSync(path.join(output,'customer-conversation.html'))) return;
   const {d} = browser(t,'customer-conversation.html');

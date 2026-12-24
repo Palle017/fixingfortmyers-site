@@ -281,6 +281,8 @@
 }
 </script>
 <link rel="stylesheet" href="/oil-prepay-offer.css?v=20261106-bayone-public">
+<link rel="stylesheet" href="/oil-use.css?v=20261224">
+<script src="/oil-use.js?v=20261224" defer></script>
 <link rel="stylesheet" href="/layout-navigation.css?v=20261106-bayone-public">
 </head>
 <body>
@@ -421,6 +423,93 @@
   </section>
 
   <main class="service-layout" id="main-content">
+    <section class="oil-use" id="oil-use" aria-labelledby="oil-use-title" hidden>
+      <div class="container">
+        <div class="oil-use__panel">
+          <div class="oil-use__heading">
+            <div>
+              <p class="oil-use__kicker">Oil service planner</p>
+              <h2 id="oil-use-title">How do you drive?</h2>
+            </div>
+            <a href="/repair-guide-oil-viscosity-florida">Understand oil grades →</a>
+          </div>
+          <p>Get a checklist for your next oil change. Pick a typical trip and add what you know. Your answers stay on this page unless you copy and share them.</p>
+          <div class="oil-use__grid">
+            <fieldset>
+              <legend>Your routine</legend>
+              <label for="oil-trip">Typical trip length</label>
+              <select id="oil-trip" required>
+                <option value="">Choose a distance</option>
+                <option value="short">Under 5 miles</option>
+                <option value="medium">5 to 20 miles</option>
+                <option value="long">Over 20 miles</option>
+                <option value="mixed">It varies</option>
+              </select>
+              <div class="oil-use__checklist" role="group" aria-labelledby="oil-habits">
+                <p id="oil-habits">Driving habits · Select all that apply</p>
+                <label><input type="checkbox" value="traffic">Frequent idling or stop-and-go traffic</label>
+                <label><input type="checkbox" value="highway">Steady highway miles</label>
+                <label><input type="checkbox" value="dust">Dusty or unpaved roads</label>
+                <label><input type="checkbox" value="load">Spirited driving or track days</label>
+              </div>
+              <label for="oil-tow">Towing or hauling heavy loads</label>
+              <select id="oil-tow">
+                <option value="">Select if applicable</option>
+                <option value="never">Never</option>
+                <option value="sometimes">Occasionally</option>
+                <option value="often">Most weeks</option>
+              </select>
+              <label for="oil-mods">Engine modifications</label>
+              <select id="oil-mods">
+                <option value="">Not sure</option>
+                <option value="stock">Factory setup</option>
+                <option value="modified">Tuned or modified</option>
+              </select>
+            </fieldset>
+            <fieldset>
+              <legend>Your vehicle <span>Optional</span></legend>
+              <label for="oil-car">Year, make, model and engine</label>
+              <input id="oil-car" type="text" maxlength="80" placeholder="2021 Ford F-150 3.5L EcoBoost" autocomplete="off">
+              <label for="oil-miles">Odometer in miles</label>
+              <input id="oil-miles" type="number" min="0" max="9999999" step="1" inputmode="numeric" placeholder="85000" autocomplete="off">
+              <label for="oil-grade">Current oil grade or product</label>
+              <input id="oil-grade" type="text" maxlength="55" placeholder="0W-20, or leave blank if unknown" autocomplete="off">
+              <label for="oil-interval">Usual oil change interval</label>
+              <input id="oil-interval" type="text" maxlength="45" placeholder="Miles or months between changes" autocomplete="off">
+              <label for="oil-concern">Any oil concerns?</label>
+              <select id="oil-concern">
+                <option value="">No concerns selected</option>
+                <option value="level">Level rising or above full</option>
+                <option value="flakes">Visible metal flakes in the oil</option>
+                <option value="pressure">Oil pressure warning with engine running</option>
+              </select>
+            </fieldset>
+          </div>
+          <p id="oil-warning" role="alert" hidden></p>
+          <div class="oil-use__actions">
+            <button type="button" class="oil-use__primary" id="oil-review">Show my checklist</button>
+            <button type="button" id="oil-clear">Clear answers</button>
+          </div>
+          <div id="oil-results" hidden>
+            <h3 id="oil-result-title" tabindex="-1">Your service checklist</h3>
+            <ul id="oil-tips"></ul>
+            <label for="oil-summary">Optional note for Tony</label>
+            <textarea id="oil-summary" rows="3" readonly></textarea>
+            <p>Paste this into “What’s going on?” on the repair request if you want Tony to see it. Nothing is sent automatically.</p>
+            <div class="oil-use__actions">
+              <button type="button" id="oil-copy">Copy note</button>
+              <span id="oil-copy-status" role="status"></span>
+            </div>
+            <div id="oil-qualify">
+              <p>Tony verifies the oil grade, approval and quantity before quoting. Prepay the correct LIQUI MOLY oil through Perfect Timing for 50% off oil-change labor. Oil, filter, taxes and other work are extra.</p>
+              <a class="oil-use__primary" href="/request-a-repair?service=maintenance&amp;offer=liquimoly-labor50">Request an oil check and quote →</a>
+            </div>
+            <a id="oil-inspect" href="/repair-guide-oil-additives-metal" hidden>Read about oil warnings and what to check →</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section>
       <div class="container">
         <p class="section-label reveal">When You're Due</p>
