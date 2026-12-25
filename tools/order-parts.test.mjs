@@ -34,6 +34,10 @@ test('Order Parts page explains downtime, pricing and the Tony confirmation rule
     '20% parts markup',
     'waiving the 20% parts markup for now',
     'Bilstein shocks and struts',
+    'Why order parts through us',
+    'keep your car from coming back',
+    'losing more time off the road',
+    'turns one repair into a second visit',
     'Tony reviews and confirms fitment and final pricing before anything is ordered or charged'
   ]) assert.ok(main.includes(phrase), `missing ${phrase}`);
   assert.equal(document.getElementById('parts-name')?.required, true);
