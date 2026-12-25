@@ -183,6 +183,7 @@ body.layout-preview{--layout-blue:#72ceff;--layout-line:#263b4d}
  .layout-hero .home-callback .home-start__actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
  .layout-hero .home-callback .btn--primary{grid-column:1/-1;min-height:52px;font-size:17px}
  .layout-hero .home-callback .home-start__schedule-link{justify-content:center;text-align:center;min-height:44px;font-size:16px}
+ .layout-hero .home-callback .home-start__schedule-link[href^="sms:"]{grid-column:1/-1}
  .layout-hero .home-callback .home-start__next-step{font-size:14px;max-width:none}
 }
 

@@ -8,6 +8,11 @@
   const endpoint = (window.PT_CONTACT_CONFIG?.endpoint || '').replace(/\/$/, '');
   let sending = false, snapshot = '', key = '', savedSnapshot = '';
   const uid = () => crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}-${Math.random().toString(16).slice(2)}`;
+  const preferenceLabels = {
+    recommendation: 'Our best recommendation (default)',
+    oem: 'OEM',
+    budget: 'Budget-friendly — let’s talk options'
+  };
   form.addEventListener('input', () => { if (!sending) el('status').textContent = ''; });
   for (const name of ['name', 'vehicle', 'description']) {
     const field = form.elements.namedItem(name);
@@ -28,10 +33,14 @@
       el('status').textContent = 'Enter a valid phone number so the mechanic can call you.';
       el('phone').focus(); return;
     }
+    const preference = preferenceLabels[text('preference')] ? text('preference') : 'recommendation';
+    const preferenceLabel = preferenceLabels[preference];
+    const notes = text('details');
+    const details = [`Parts Order request. Preference: ${preferenceLabel}.`, notes].filter(Boolean).join('\n');
     const payload = {
       requestType:'parts', name:text('name'), phone, vehicle:text('vehicle'),
-      service:'Parts quote', details:text('details'), email:text('email'),
-      parts:{description:text('description'),quantity:Number(text('quantity')),vin:text('vin').toUpperCase(),partNumber:text('partNumber'),fulfillment:text('fulfillment')},
+      service:'Parts Order', details, email:text('email'),
+      parts:{description:text('description'),quantity:Number(text('quantity')),vin:text('vin').toUpperCase(),partNumber:text('partNumber'),fulfillment:text('fulfillment'),preference},
       source:'form', smsConsent:false, website:text('website'),
       ...(window.PT_LEAD_CHANNEL ? {channel:window.PT_LEAD_CHANNEL} : {})
     };
@@ -40,12 +49,12 @@
     if (serialized !== snapshot) { snapshot = serialized; key = uid(); }
     if (!endpoint) {
       el('status').textContent = 'Online requests are temporarily unavailable. Your entries are still here. Please try again or call (239) 397-2048.';
-      el('submit').textContent = 'Retry Parts Quote Request';
+      el('submit').textContent = 'Retry Parts Order Request';
       return;
     }
     sending = true; el('submit').disabled = true;
     form.setAttribute('aria-busy', 'true');
-    el('status').textContent = 'Sending parts quote request…';
+    el('status').textContent = 'Sending Parts Order request…';
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 18000);
     try {
       const response = await fetch(endpoint + '/hooks/lead/webform', {
@@ -56,8 +65,8 @@
       if (!response.ok || result.ok !== true || result.received !== true ||
           typeof result.id !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(result.id)) throw Error('unconfirmed');
       savedSnapshot = serialized;
-      el('status').textContent = `Parts quote request received and saved. Reference: ${result.id}. No order is confirmed.`;
-      el('submit').textContent = 'Parts Quote Request Saved';
+      el('status').textContent = `Parts Order request received and saved. Reference: ${result.id}. No order is confirmed.`;
+      el('submit').textContent = 'Parts Order Request Saved';
       // Receipt storage contains no name, phone, vehicle, VIN or part description.
       try {
         sessionStorage.setItem('pt-last-request', JSON.stringify({id:result.id,receivedAt:result.receivedAt || new Date().toISOString(),confirmed:true,requestType:'parts',smsConsent:false}));
@@ -65,7 +74,7 @@
       location.assign('/request-received.html');
     } catch (_) {
       el('status').textContent = 'We could not confirm receipt. Your entries are still here. Please try again or call (239) 397-2048.';
-      el('submit').textContent = 'Retry Parts Quote Request';
+      el('submit').textContent = 'Retry Parts Order Request';
     } finally {
       clearTimeout(timer); sending = false; el('submit').disabled = false;
       form.removeAttribute('aria-busy');
