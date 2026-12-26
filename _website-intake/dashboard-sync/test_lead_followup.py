@@ -31,16 +31,23 @@ CONFIG = {'url': 'https://owner.example.test/api/sync', 'service_token': 'x' * 2
 
 
 class Harness:
-    def __init__(self, rows, online=True, fail=False):
-        self.rows, self.online, self.fail, self.sent = rows, online, fail, []
+    def __init__(self, rows, online=True):
+        self.rows, self.online, self.sent = rows, online, []
+        self.reject = set()
         self.dir = tempfile.TemporaryDirectory()
         unittest.addModuleCleanup(self.dir.cleanup)
+        self.state_path = Path(self.dir.name) / 'followup-state.json'
 
     def tick(self, minutes, config=CONFIG):
+        self.attempts = []
+
         def post(url, message):
-            if self.fail:
+            who = url.rsplit('/', 1)[1]
+            attempt = (who, message['tags'])
+            self.attempts.append(attempt)
+            if attempt in self.reject:
                 return False
-            self.sent.append((url.rsplit('/', 1)[1], message))
+            self.sent.append((who, message))
             return True
         before = len(self.sent)
         receipt = fu.run(config, lambda: (baseline(*self.rows), self.online), self.dir.name, now=at(minutes), post=post)
@@ -54,6 +61,14 @@ class PriorityTests(unittest.TestCase):
     def test_stranded_no_start_is_emergency(self):
         self.assertEqual(fu.priority(lead(concern='Car will not move', stranded='yes', starts='no')), 'emergency')
         self.assertEqual(fu.priority(lead(concern='Stranded on the side of the road')), 'emergency')
+
+    def test_missing_stranded_answer_does_not_mask_actual_priority(self):
+        default = 'Vehicle stranded: not provided'
+        self.assertEqual(fu.priority(lead(concern=default)), 'normal')
+        self.assertEqual(fu.priority(lead(concern='Oil change\nVEHICLE STRANDED:  Not Provided.')), 'normal')
+        self.assertEqual(fu.priority(lead(concern='Overheating\n' + default)), 'big_job')
+        self.assertEqual(fu.priority(lead(concern=default + '\nI am stranded')), 'emergency')
+        self.assertEqual(fu.priority(lead(concern=default, stranded='yes', starts='no')), 'emergency')
 
     def test_other_big_jobs(self):
         for text in ('Rod knock at idle', 'Transmission slipping', 'Cranks but no start', 'Blown head gasket'):
@@ -119,24 +134,41 @@ class LadderTests(unittest.TestCase):
         self.assertEqual(set(state['sent']), {row['id'] + ':' + str(m) for m in (0, 15, 30)})
 
     def test_failed_send_retries_next_run(self):
-        h = Harness([lead(minutes=0)], fail=True)
+        h = Harness([lead(minutes=0)])
+        h.reject.add(('tony', 'rotating_light'))
         receipt, _ = h.tick(0)
         self.assertFalse(receipt['ok'])
-        h.fail = False
+        h.reject.clear()
         self.assertEqual([w for w, _ in h.tick(1)[1]], ['tony'])
+
+    def test_sent_steps_survive_while_open_then_expire(self):
+        row = lead(minutes=0)
+        h = Harness([row])
+        self.assertEqual(len(h.tick(60)[1]), 2)
+        original = json.loads(h.state_path.read_text())['sent']
+        later = 8 * 24 * 60 + 60  # Still before the morning digest.
+        self.assertEqual(h.tick(later)[1], [])
+        self.assertEqual(json.loads(h.state_path.read_text())['sent'], original)
+        row['stage'] = 'contacted'
+        self.assertTrue(h.tick(later + 1)[0]['ok'])
+        self.assertEqual(json.loads(h.state_path.read_text())['sent'], {})
 
 
 class MessageTests(unittest.TestCase):
-    def test_push_has_no_customer_contact_details(self):
-        h = Harness([lead(minutes=0)])
-        _, pushes = h.tick(0)
-        text = json.dumps(pushes)
-        for secret in ('Synthetic Caller', '555-0100', '5550100', 'caller@example.com'):
+    def test_push_uses_fixed_copy_and_dashboard_link_only(self):
+        h = Harness([lead('private-id', minutes=0, vehicle='Synthetic Caller / VIN-FIXTURE',
+                          concern='Overheating at ADDRESS-FIXTURE\ncaller@example.test 555-0100')])
+        for minute in (0, 15, 30, 60):
+            h.tick(minute)
+        self.assertEqual(len(h.sent), 4)
+        text = json.dumps(h.sent)
+        for secret in ('private-id', 'Synthetic Caller', 'VIN-FIXTURE', 'ADDRESS-FIXTURE',
+                       '555-0100', 'caller@example.test', 'Overheating'):
             self.assertNotIn(secret, text)
-        message = pushes[0][1]
-        self.assertTrue(message['title'].startswith('BIG JOB: 2003 Ford F-250'))
-        self.assertIn('Overheating', message['body'])
-        self.assertEqual(message['click'], 'https://owner.example.test/')
+        self.assertEqual(h.sent[0][1]['title'], 'BIG JOB')
+        for _, message in h.sent:
+            self.assertIn('Owner Desk', message['body'])
+            self.assertEqual(message['click'], CONFIG['followup']['dashboard_url'])
 
     def test_raj_message_says_why(self):
         h = Harness([lead(minutes=0, concern='Oil change', vehicle='Civic')])
@@ -150,6 +182,68 @@ class MessageTests(unittest.TestCase):
 
 
 class AlarmAndDigestTests(unittest.TestCase):
+    def test_partial_rejections_retry_only_missing_event_recipient_pairs(self):
+        h = Harness([lead(minutes=-1)], online=False)
+        morning = 7 * 60
+        h.tick(morning - 15)
+        failed = {('tony', 'warning'), ('raj', 'clipboard')}
+        h.reject = failed
+        receipt, sent = h.tick(morning)
+        self.assertFalse(receipt['ok'])
+        self.assertEqual((receipt['pushes_sent'], receipt['pushes_failed']), (2, 2))
+        self.assertCountEqual([(w, m['tags']) for w, m in sent], [('raj', 'warning'), ('tony', 'clipboard')])
+
+        receipt, _ = h.tick(morning + 1)
+        self.assertFalse(receipt['ok'])
+        self.assertCountEqual(h.attempts, failed)
+        self.assertEqual((receipt['pushes_sent'], receipt['pushes_failed']), (0, 2))
+        h.reject = set()
+        receipt, _ = h.tick(morning + 2)
+        self.assertTrue(receipt['ok'])
+        self.assertCountEqual(h.attempts, failed)
+        self.assertEqual((receipt['pushes_sent'], receipt['pushes_failed']), (2, 0))
+        self.assertEqual(h.tick(morning + 3)[1], [])
+        self.assertTrue(all(m['click'] == CONFIG['followup']['dashboard_url'] for _, m in h.sent))
+
+    def test_transport_exception_preserves_earlier_acceptance(self):
+        h = Harness([], online=False)
+        h.tick(0)
+
+        def post(url, message):
+            if url == CONFIG['followup']['raj_push_url']:
+                raise TimeoutError('private transport detail')
+            return True
+
+        receipt = fu.run(CONFIG, lambda: (baseline(), False), h.dir.name, now=at(15), post=post)
+        self.assertFalse(receipt['ok'])
+        self.assertEqual((receipt['pushes_sent'], receipt['pushes_failed']), (1, 1))
+        self.assertNotIn('private transport detail', json.dumps(receipt))
+        self.assertEqual([who for who, _ in h.tick(16)[1]], ['raj'])
+        self.assertEqual(h.tick(17)[1], [])
+
+    def test_long_outage_does_not_replay_or_block_new_day_digest(self):
+        h = Harness([lead(minutes=-1)], online=False)
+        morning = 7 * 60
+        h.tick(morning - 15)
+        self.assertEqual(len(h.tick(morning)[1]), 4)
+        later = morning + 8 * 24 * 60
+        self.assertEqual([m['tags'] for _, m in h.tick(later)[1]], ['clipboard', 'clipboard'])
+        self.assertEqual(h.tick(later + 1)[1], [])
+
+    def test_legacy_completion_markers_suppress_only_their_own_events(self):
+        h = Harness([lead(minutes=-1)], online=False)
+        morning = 7 * 60
+        h.state_path.write_text(json.dumps({'offline_since': at(0).isoformat(),
+                                            'offline_alarm_sent': at(15).isoformat(),
+                                            'digest_day': '2026-10-17'}))
+        self.assertEqual(h.tick(morning)[1], [])
+        h.online = True
+        h.tick(morning + 1)
+        h.online = False
+        h.tick(morning + 2)
+        self.assertEqual([m['tags'] for _, m in h.tick(morning + 17)[1]], ['warning', 'warning'])
+        self.assertEqual([m['tags'] for _, m in h.tick(morning + 1440)[1]], ['clipboard', 'clipboard'])
+
     def test_offline_scan_alarm_once_per_outage(self):
         h = Harness([], online=False)
         self.assertEqual(h.tick(0)[1], [])
