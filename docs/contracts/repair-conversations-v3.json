@@ -1,0 +1,34 @@
+{
+  "version": "repair-conversations-v3",
+  "page": "/repair-conversation",
+  "limits": {
+    "messageChars": 4000, "requestBytes": 20000, "pageSize": 50, "pageSizeMax": 100, "messagesPerConversation": 2000,
+    "summaryInquiries": 100, "vehicleChars": 160, "authorNameChars": 60, "linkDays": 90, "linkDaysMax": 180, "sessionDays": 30
+  },
+  "rate": {
+    "exchangePerLink": [30, 3600], "deniedPerAddress": [60, 600], "readPerSession": [300, 300], "sendPerSession": [10, 60],
+    "sendPerConversation": [60, 3600], "ownerWritePerActor": [60, 60]
+  },
+  "cookie": {"name": "__Host-pt_rc_<conversation id without dashes>", "attributes": ["Path=/", "Secure", "HttpOnly", "SameSite=Strict"]},
+  "customerRoutes": [
+    {"method": "POST", "path": "/repair-conversations/session", "body": ["token"], "returns": "page", "sets": "cookie"},
+    {"method": "GET", "path": "/repair-conversations/{conversationId}/messages", "query": ["after", "before", "limit"], "returns": "page"},
+    {"method": "POST", "path": "/repair-conversations/{conversationId}/messages", "body": ["operationId", "body"], "returns": "receipt"},
+    {"method": "GET", "path": "/repair-conversations/{conversationId}/operations/{operationId}", "returns": "receipt"},
+    {"method": "POST", "path": "/repair-conversations/{conversationId}/sign-out", "body": [], "returns": "ok", "sets": "removes cookie"}
+  ],
+  "ownerRoutes": [
+    {"method": "POST", "path": "/private/repair-conversations/summary", "body": ["inquiryRefs"], "returns": "conversations"},
+    {"method": "GET", "path": "/private/repair-conversations/by-inquiry/{inquiryRef}", "returns": "state"},
+    {"method": "POST", "path": "/private/repair-conversations/by-inquiry/{inquiryRef}/link", "body": ["actorId", "operationId", "vehicle?"], "returns": "state with url"},
+    {"method": "POST", "path": "/private/repair-conversations/{conversationId}/link-off", "body": ["actorId"], "returns": "state"},
+    {"method": "GET", "path": "/private/repair-conversations/{conversationId}/messages", "query": ["after", "before", "limit"], "returns": "messages"},
+    {"method": "POST", "path": "/private/repair-conversations/{conversationId}/messages", "body": ["actorId", "operationId", "body", "authorName?"], "returns": "receipt"},
+    {"method": "POST", "path": "/private/repair-conversations/{conversationId}/read", "body": ["actorId", "upTo"], "returns": "state"}
+  ],
+  "codes": {
+    "400": ["invalid_request"], "401": ["link_unavailable", "not_authorized"], "403": ["origin_refused", "refresh_needed"], "404": ["not_found", "not_saved"],
+    "405": ["method_refused"], "409": ["operation_conflict", "conversation_full"], "413": ["too_large"], "415": ["json_only"], "422": ["invalid_message"],
+    "429": ["slow_down"], "503": ["unavailable"]
+  }
+}
