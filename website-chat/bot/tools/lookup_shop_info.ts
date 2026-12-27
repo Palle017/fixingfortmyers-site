@@ -1,21 +1,20 @@
 import { defineTool } from "@grok/agent-sdk/tools";
 import * as z from "zod/v4";
-import { shopFactsFor, type ShopTopic } from "../lib/shop-facts.js";
-
-const topics = ["contact", "services", "requests", "all"] as const;
+import { SHOP_TOPICS, shopFactsFor } from "../lib/shop-facts.js";
 
 export default defineTool({
   description:
-    "Look up public Perfect Timing Auto Repair facts: phone, email, website, services, and how to request a repair. Use this before answering contact, hours, or service questions. Never invent a street address.",
+    "Look up public Perfect Timing Auto Repair facts: contact details, service pages with links, how to request a repair, Order Parts, labor rate and pricing rules, and when to stop driving. Use this before answering any shop question. It holds no street address.",
   inputSchema: z.object({
     topic: z
-      .enum(topics)
+      .enum(SHOP_TOPICS)
       .optional()
-      .describe("Which public facts to return. Defaults to all."),
+      .describe(
+        "contact: phone, email, appointments. services: service pages and links. requests: how to request a repair. parts: Order Parts. pricing: labor rate, markup, offers. safety: when to stop driving. Defaults to all.",
+      ),
   }),
   effect: "read",
   async execute({ topic }) {
-    const selected: ShopTopic = topic ?? "all";
-    return shopFactsFor(selected);
+    return shopFactsFor(topic ?? "all");
   },
 });
