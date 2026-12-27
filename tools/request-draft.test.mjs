@@ -215,3 +215,366 @@ test('the dedicated page restores a draft once its submit handler has revealed t
   assert.equal(second.d.getElementById('request-draft-note').hidden, false);
   assert.equal(second.calls.length, 0);
 });
+
+// Open copies share localStorage. Pass {silent: true} for a browser that never delivers a
+// change notice: saving one request per draft must not depend on tabs hearing each other.
+function shareStorage(...tabs) {
+  const {silent = false} = tabs.at(-1).w ? {} : tabs.pop();
+  const data = new Map(Object.entries(tabs[0].dump()));
+  for (const tab of tabs) {
+    const change = (key, value) => {
+      const oldValue = data.get(key) ?? null;
+      if (value === null) data.delete(key); else data.set(key, value);
+      if (!silent) for (const other of tabs) if (other !== tab) {
+        other.w.dispatchEvent(new other.w.StorageEvent('storage', {key, oldValue, newValue: value}));
+      }
+    };
+    Object.defineProperty(tab.w, 'localStorage', {value: {
+      getItem: key => data.get(key) ?? null,
+      setItem: (key, value) => change(key, String(value)),
+      removeItem: key => change(key, null)
+    }});
+  }
+  return data;
+}
+
+// The documented intake rule: one saved request per key. A retry must repeat the
+// customer's fields and submitted time. The traffic source is not compared.
+function intake({loseFirstReply = false} = {}) {
+  const saved = new Map();
+  let lose = loseFirstReply;
+  const handler = options => {
+    const key = options.headers['Idempotency-Key'];
+    const {channel, gclid, garageClaimHash, ...fields} = JSON.parse(options.body);
+    const prior = saved.get(key), details = JSON.stringify(fields);
+    if (prior && prior.details !== details) return {ok: false, status: 409, json: async () => ({ok: false})};
+    if (!prior) saved.set(key, {details, channel, id: `synthetic-receipt-${saved.size + 1}`});
+    if (lose) { lose = false; throw new Error('synthetic lost reply'); }
+    return {ok: true, status: prior ? 200 : 201, json: async () => ({ok: true, received: true, id: saved.get(key).id, ...(prior ? {duplicate: true} : {})})};
+  };
+  return {saved, handler};
+}
+
+function recordEvents(...tabs) {
+  const events = [];
+  for (const tab of tabs) {
+    tab.w.PT_TRACK = name => events.push(name);
+    for (const name of ['pt:submit-attempted', 'pt:submit-unconfirmed']) tab.form.addEventListener(name, () => events.push(name));
+  }
+  return name => events.filter(event => event === name).length;
+}
+
+// Hold the short wait before a repeated receipt is counted, then release it on demand.
+function holdCount(tab) {
+  const real = tab.w.setTimeout.bind(tab.w), held = [];
+  tab.w.setTimeout = (work, ms, ...rest) => ms === 2000 ? held.push(work) : real(work, ms, ...rest);
+  return () => held.splice(0).map(work => work()).length;
+}
+
+const keyOf = (tab, call = 0) => tab.calls[call].headers['Idempotency-Key'];
+const received = tab => tab.field('done').hidden === false;
+
+test('every copy of a draft already has the same key before anyone presses Send', async t => {
+  const server = intake();
+  const a = visit(t, {handler: server.handler});
+  a.fill();
+  const b = visit(t, {storage: a.dump(), handler: server.handler}), c = visit(t, {storage: a.dump(), handler: server.handler});
+  shareStorage(a, b, c, {silent: true});
+  const release = [a, b, c].map(holdCount);
+  assert.equal(b.field('submit').textContent, 'Send request', 'an unsent draft is not a retry');
+  a.send(); b.send(); c.send();
+  await settle();
+  assert.equal(new Set([a, b, c].map(tab => keyOf(tab))).size, 1);
+  assert.deepEqual(b.calls[0].body, a.calls[0].body);
+  assert.deepEqual(c.calls[0].body, a.calls[0].body);
+  assert.equal(server.saved.size, 1);
+  assert.ok(received(a) && received(b) && received(c), 'each copy shows the receipt it got');
+  assert.deepEqual(release.map(run => run()), [0, 1, 1], 'only repeats wait before they are counted');
+});
+
+test('copies sent at the same moment count one success once they hear about it', async t => {
+  const server = intake();
+  const a = visit(t, {handler: server.handler});
+  a.fill();
+  const b = visit(t, {storage: a.dump(), handler: server.handler}), c = visit(t, {storage: a.dump(), handler: server.handler});
+  const shared = shareStorage(a, b, c), notices = [];
+  b.w.addEventListener('storage', event => { if (event.key !== KEY) notices.push([event.key, event.newValue]); });
+  const count = recordEvents(a, b, c), release = [a, b, c].map(holdCount);
+  a.send(); b.send(); c.send();
+  await settle();
+  release.forEach(run => run());
+  assert.equal(server.saved.size, 1);
+  assert.equal(count('pt:submit-attempted'), 3);
+  assert.equal(count('form_submit_success'), 1);
+  // The notice is a one-way mark that is gone again, so nothing outlives the receipt.
+  assert.equal(shared.size, 0);
+  assert.equal(notices.length, 2);
+  assert.match(notices[0][1], /^[0-9a-z]{1,7}$/);
+  assert.equal(notices[1][1], null);
+  for (const secret of [keyOf(a), keyOf(a).slice(0, 7), 'Synthetic', '555', 'receipt']) assert.ok(!JSON.stringify(notices[0][1]).includes(secret));
+});
+
+test('a second open copy adopts an unchanged pending send without resubmitting on its own', async t => {
+  const a = visit(t, {handler: () => { throw Error('lost reply'); }});
+  a.fill();
+  const b = visit(t, {storage: a.dump()});
+  const shared = shareStorage(a, b);
+  a.send(); await settle();
+  assert.equal(b.calls.length, 0);
+  b.send(); await settle();
+  assert.equal(b.calls.length, 1);
+  assert.equal(keyOf(b), keyOf(a));
+  assert.deepEqual(b.calls[0].body, a.calls[0].body);
+  a.w.dispatchEvent(new a.w.Event('pagehide'));
+  assert.equal(shared.has(KEY), false, 'closing the first copy does not bring the received request back');
+});
+
+test('two confirmed replays count once and each waits for its own response', async t => {
+  const server = intake({loseFirstReply: true});
+  const a = visit(t, {handler: server.handler});
+  a.fill(); a.send(); await settle();
+  const b = visit(t, {storage: a.dump(), handler: server.handler});
+  const shared = shareStorage(a, b), count = recordEvents(a, b), release = holdCount(b);
+  a.send(); await settle();
+  assert.equal(received(a), true);
+  assert.equal(received(b), false, 'another copy never shows a receipt it did not get');
+  assert.equal(count('form_submit_success'), 1);
+  b.send(); await settle();
+  assert.equal(received(b), true);
+  assert.equal(release(), 1);
+  assert.equal(count('form_submit_success'), 1);
+  assert.equal(server.saved.size, 1);
+  assert.equal(shared.size, 0, 'nothing stays on the device after a receipt');
+});
+
+test('a repeated receipt is still counted when no other copy says it was, even if the page closes first', async t => {
+  // The copy that first sent this request is gone, so no one else can count it.
+  const server = intake({loseFirstReply: true});
+  const gone = visit(t, {handler: server.handler});
+  gone.fill(); gone.send(); await settle();
+  const b = visit(t, {storage: gone.dump(), handler: server.handler});
+  const count = recordEvents(b), release = holdCount(b);
+  assert.equal(b.field('submit').textContent, 'Retry request');
+  b.send(); await settle();
+  assert.equal(received(b), true, 'the visitor never waits for the count');
+  assert.equal(count('form_submit_success'), 0);
+  b.w.dispatchEvent(new b.w.Event('pagehide'));
+  assert.equal(count('form_submit_success'), 1);
+  release();
+  assert.equal(count('form_submit_success'), 1);
+  assert.equal(server.saved.size, 1);
+});
+
+test('a lost reply retried in another tab counts two attempts, one unconfirmed send and one success', async t => {
+  const server = intake({loseFirstReply: true});
+  const a = visit(t, {handler: server.handler});
+  a.fill();
+  const b = visit(t, {storage: a.dump(), handler: server.handler});
+  shareStorage(a, b);
+  const count = recordEvents(a, b), release = holdCount(b);
+  a.send(); await settle();
+  b.send(); await settle(); release();
+  assert.equal(keyOf(b), keyOf(a));
+  assert.equal(received(a), false, 'the first tab never claims a receipt it did not get');
+  assert.equal(received(b), true);
+  assert.equal(count('pt:submit-attempted'), 2);
+  assert.equal(count('pt:submit-unconfirmed'), 1);
+  assert.equal(count('form_submit_success'), 1);
+});
+
+test('the same details sent again after a receipt are a new request, even with an old copy still open', async t => {
+  const server = intake();
+  const a = visit(t, {handler: server.handler});
+  a.fill();
+  const stale = visit(t, {storage: a.dump(), handler: server.handler});
+  const shared = shareStorage(a, stale);
+  a.send(); await settle();
+  const again = visit(t, {storage: Object.fromEntries(shared), handler: server.handler});
+  shareStorage(again, stale);
+  const count = recordEvents(a, stale, again);
+  assert.equal(again.field('name').value, '', 'the received request is not offered again');
+  again.fill(); again.send(); await settle();
+  assert.equal(received(again), true);
+  assert.notEqual(keyOf(again), keyOf(a));
+  assert.equal(server.saved.size, 2, 'the shop gets the second request too');
+  assert.equal(count('form_submit_success'), 1);
+});
+
+test('closing a blank tab keeps the details and retry key that another tab saved', async t => {
+  const server = intake({loseFirstReply: true});
+  const blank = visit(t), a = visit(t, {handler: server.handler});
+  const shared = shareStorage(a, blank);
+  a.fill(); a.send(); await settle();
+  blank.w.dispatchEvent(new blank.w.Event('pagehide'));
+  assert.ok(shared.has(KEY));
+  const reopened = visit(t, {storage: Object.fromEntries(shared), handler: server.handler});
+  assert.equal(reopened.field('submit').textContent, 'Retry request');
+  reopened.send(); await settle();
+  assert.equal(keyOf(reopened), keyOf(a));
+  assert.equal(server.saved.size, 1);
+  // A tab that was cleared is blank again, so it must not remove a later draft either.
+  const typed = visit(t);
+  typed.fill();
+  const cleared = visit(t, {storage: typed.dump()});
+  cleared.field('draft-clear').click();
+  const later = visit(t);
+  const slot = shareStorage(cleared, later);
+  later.fill();
+  cleared.w.dispatchEvent(new cleared.w.Event('pagehide'));
+  assert.ok(slot.has(KEY));
+  // Emptying the form in the tab that saved the draft still removes it.
+  const c = visit(t);
+  c.fill();
+  for (const id of ['name', 'phone', 'vehicle']) c.enter(id, '');
+  assert.equal(c.draft(), null);
+});
+
+test('an unused key is replaced after 30 minutes, but a key that was sent is kept', async t => {
+  const minutes = n => new Date(Date.now() - n * 60000).toISOString();
+  const first = visit(t);
+  first.fill();
+  const draft = first.draft();
+  assert.equal(draft.attempt, null, 'nothing has been sent yet');
+  const aged = age => ({[KEY]: JSON.stringify({...draft, next: {...draft.next, submitted_at: minutes(age)}})});
+  const soon = visit(t, {storage: aged(29)});
+  soon.send(); await settle();
+  assert.equal(keyOf(soon), draft.next.key);
+  const later = visit(t, {storage: aged(31)});
+  assert.equal(later.draft().next.key === draft.next.key, false);
+  later.send(); await settle();
+  assert.equal(keyOf(later), later.calls[0].headers['Idempotency-Key']);
+  assert.notEqual(keyOf(later), draft.next.key);
+  assert.ok(Date.now() - Date.parse(later.calls[0].body.submitted_at) < 60000, 'the shop sees when it was really sent');
+  // A device clock that was wrong while typing must not keep an old key fresh.
+  const ahead = visit(t, {storage: aged(-60 * 24 * 365)});
+  ahead.send(); await settle();
+  assert.notEqual(keyOf(ahead), draft.next.key);
+  assert.ok(Math.abs(Date.now() - Date.parse(ahead.calls[0].body.submitted_at)) < 60000);
+  // A copy left open past the limit follows the newer key in the saved draft.
+  const old = visit(t, {storage: aged(1)}), renewed = visit(t, {storage: aged(31)});
+  shareStorage(renewed, old);
+  old.send(); renewed.send(); await settle();
+  assert.equal(keyOf(old), keyOf(renewed));
+  assert.deepEqual(old.calls[0].body, renewed.calls[0].body);
+  const sent = {fingerprint: draft.next.fingerprint, key: draft.next.key, submitted_at: minutes(6 * 24 * 60)};
+  const retry = visit(t, {storage: {[KEY]: JSON.stringify({...draft, attempt: sent, next: null})}});
+  retry.send(); await settle();
+  assert.equal(keyOf(retry), sent.key);
+  assert.equal(retry.calls[0].body.submitted_at, sent.submitted_at);
+});
+
+test('drafts pass between the previous script and this one in both directions', async t => {
+  const x = visit(t, {handler: () => { throw Error('offline'); }});
+  x.fill();
+  const unsent = x.draft();
+  assert.deepEqual(Object.keys(unsent).sort(), ['attempt', 'fields', 'next', 'savedAt', 'v']);
+  assert.equal(unsent.v, 1);
+  assert.equal(unsent.attempt, null, 'the previous script reads this as never sent');
+  x.send(); await settle();
+  const sent = x.draft();
+  assert.deepEqual(Object.keys(sent.attempt).sort(), ['fingerprint', 'key', 'submitted_at']);
+  // Drafts written by the previous script have no "next" value.
+  const {next: _, ...oldSent} = sent, {next: __, ...oldUnsent} = unsent;
+  const retry = visit(t, {storage: {[KEY]: JSON.stringify(oldSent)}});
+  retry.send(); await settle();
+  assert.equal(keyOf(retry), keyOf(x));
+  assert.deepEqual(retry.calls[0].body, x.calls[0].body);
+  const a = visit(t, {storage: {[KEY]: JSON.stringify(oldUnsent)}});
+  const b = visit(t, {storage: a.dump()});
+  shareStorage(a, b);
+  a.send(); b.send(); await settle();
+  assert.equal(keyOf(a), keyOf(b), 'opening an old unsent draft gives later copies one key');
+});
+
+test('a different draft survives when an earlier tab receives its receipt', async t => {
+  let finish;
+  const a = visit(t, {handler: () => new Promise(resolve => { finish = resolve; })});
+  a.fill();
+  const b = visit(t, {storage: a.dump()});
+  shareStorage(a, b);
+  a.send(); await settle();
+  b.enter('vehicle', 'Another vehicle');
+  finish(reply()); await settle();
+  assert.equal(b.draft()?.fields.vehicle, 'Another vehicle');
+  b.send(); await settle();
+  assert.notEqual(keyOf(a), keyOf(b));
+  assert.equal(received(b), true);
+});
+
+test('a received form is left blank, so going back cannot refill and resend it', async t => {
+  const x = visit(t);
+  const events = [];
+  x.w.PT_TRACK = (name, values) => events.push([name, values.service]);
+  x.field('service').value = 'brakes';
+  x.fill(); x.enter('notes', 'Front brakes'); x.enter('vin', '1HGCM82633A004352');
+  x.send(); await settle();
+  assert.equal(received(x), true);
+  for (const id of ['name', 'phone', 'vehicle', 'notes', 'vin']) assert.equal(x.field(id).value, '', id);
+  assert.deepEqual(events.at(-1), ['form_submit_success', 'Brakes'], 'the count keeps its service label');
+  // A request that is not confirmed keeps everything the visitor typed.
+  const failed = visit(t, {handler: () => { throw Error('offline'); }});
+  failed.fill(); failed.send(); await settle();
+  assert.equal(failed.field('name').value, 'Synthetic Visitor');
+});
+
+test('clearing storage never hides the first confirmation, saved earlier or not', async t => {
+  for (const lost of [true, false]) {
+    const server = intake({loseFirstReply: true});
+    const x = visit(t, {handler: options => {
+      if (!lost && x.calls.length === 1) throw Error('never arrived');
+      return server.handler(options);
+    }});
+    if (!lost) server.handler = intake().handler;
+    const count = recordEvents(x);
+    x.fill(); x.send(); await settle();
+    x.w.localStorage.clear();
+    x.send(); await settle();
+    assert.equal(received(x), true);
+    assert.equal(keyOf(x, 1), keyOf(x, 0));
+    assert.equal(count('form_submit_success'), 1, `lost reply: ${lost}`);
+  }
+});
+
+test('a visitor clearing storage during a send still gets the single success', async t => {
+  let finish;
+  const x = visit(t, {handler: () => new Promise(resolve => { finish = resolve; })});
+  const count = recordEvents(x);
+  x.fill(); x.send(); await settle();
+  x.w.localStorage.clear();
+  finish(reply()); await settle();
+  assert.equal(received(x), true);
+  assert.equal(count('form_submit_success'), 1);
+});
+
+test('the retry explanation scrolls into view only while the visitor stays on Retry', async t => {
+  for (const moved of [true, false]) {
+    let reject;
+    const x = visit(t, {handler: () => new Promise((_, fail) => { reject = fail; })});
+    const scrolls = [];
+    x.field('status').scrollIntoView = options => scrolls.push(options.block);
+    x.fill(); x.field('submit').focus(); x.send(); await settle();
+    if (moved) x.form.querySelector('a[href^="tel:"]').focus();
+    reject(Error('offline')); await settle();
+    assert.deepEqual(scrolls, moved ? [] : ['nearest']);
+  }
+});
+
+test('the retry explanation scrolls into view when Safari leaves the tapped button unfocused', async t => {
+  for (const focus of [null, 'vehicle']) {
+    const x = visit(t, {handler: () => { throw Error('offline'); }});
+    const scrolls = [];
+    x.field('status').scrollIntoView = options => scrolls.push(options.block);
+    x.fill();
+    if (focus) x.field(focus).focus(); else x.d.activeElement.blur();
+    x.send(); await settle();
+    assert.deepEqual(scrolls, ['nearest']);
+  }
+});
+
+test('both repair entry documents limit asset referrers before the first resource', () => {
+  for (const file of ['index.html', 'request-a-repair.html']) {
+    const html = read(file);
+    const policy = html.indexOf('<meta name="referrer" content="strict-origin">');
+    assert.ok(policy >= 0 && policy < html.search(/<(link|script|img)\b/i));
+  }
+});

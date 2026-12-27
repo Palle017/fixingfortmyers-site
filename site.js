@@ -230,7 +230,7 @@
   servicePages['repair-guide-thud-over-bumps'] = 'diagnostics';
   servicePages['repair-guide-lifetime-transmission-fluid'] = 'transmission';
   servicePages['repair-guide-diagnosis-before-parts'] = 'diagnostics';
-  const validService = key => typeof key === 'string' && Object.hasOwn(services,key);
+  const validService = key => typeof key === 'string' && Object.prototype.hasOwnProperty.call(services, key);
   const requestedService = new URLSearchParams(location.search).get('service');
   const pageService = servicePages[location.pathname.replace(/^\//,'').replace(/\.html$/,'')];
   const serviceKey = validService(requestedService) ? requestedService : validService(pageService) ? pageService : '';
