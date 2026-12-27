@@ -31,8 +31,13 @@ test('homepage keeps all nine service links after its primary repair request', (
   assert.equal(primary?.getAttribute('href'), '#contact');
   const heroActions = [...document.querySelectorAll('.home-start__actions a')];
   const heroCall = heroActions.find(anchor => anchor.getAttribute('href') === 'tel:+12393972048');
-  const heroText = heroActions[heroActions.indexOf(heroCall) + 1];
+  const heroParts = heroActions[heroActions.indexOf(heroCall) + 1];
+  const heroText = heroActions[heroActions.indexOf(heroCall) + 2];
   assert.equal(heroCall?.className, 'home-start__schedule-link');
+  assert.equal(heroCall?.textContent.trim(), 'Call Tony');
+  assert.equal(heroParts?.textContent.trim(), 'Order Parts');
+  assert.equal(heroParts?.getAttribute('href'), '/parts');
+  assert.equal(heroParts?.className, heroCall.className);
   assert.equal(heroText?.textContent.trim(), 'Text Tony');
   assert.equal(heroText?.getAttribute('href'), 'sms:+12393972048?&body=Hi%20Tony%2C%20I%27d%20like%20help%20with%20my%20vehicle%3A%20');
   assert.equal(heroText?.className, heroCall.className);
