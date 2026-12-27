@@ -17,3 +17,4 @@ exclude:
   - CHANGELOG.md
   - .staging-dist
   - worker
+  - website-chat

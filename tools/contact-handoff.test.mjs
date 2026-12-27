@@ -59,7 +59,7 @@ test('Bay One config and public widget assets are available without changing the
   assert.ok(d.querySelector('a[href="tel:+12393972048"]'));
   const config=fs.readFileSync(new URL('bay-one-config.js',root),'utf8');
   assert.match(config,/enabled:\s*true/);
-  assert.match(config,/endpoint:\s*'https:\/\/bay-one-website-assistant\.ubnvs1\.chatgpt\.site'/);
+  assert.match(config,/endpoint:\s*'https:\/\/bay-one-agent-proxy\.prudhvi-tools\.workers\.dev'/);
   assert.doesNotMatch(config,/(?:token|password|secret)\s*:/i);
   const tags=[...page.matchAll(/<script\b[^>]*src=['"]([^'"]+)['"][^>]*>/gi)].map(x=>x[1]);
   const configIndex=tags.findIndex(src=>src.includes('bay-one-config.js'));
