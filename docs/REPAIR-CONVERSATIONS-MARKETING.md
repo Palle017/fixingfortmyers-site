@@ -8,10 +8,6 @@ Approved line:
 
 > **One private conversation for your repair.** Message the shop and pick up where you left off.
 
-Added after it, because the page would otherwise not say how to start:
-
-> Ask Tony for your link. No account needed.
-
 There is no button. A private conversation opens only from the link Tony sends.
 
 ## Ready for later, not published anywhere

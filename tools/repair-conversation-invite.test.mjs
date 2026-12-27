@@ -25,8 +25,8 @@ test('nothing but the marketing switch set to true shows it', t => {
   }
 });
 
-test('switched on, it shows the approved words and how to get a link', t => {
-  const {slot, words, d} = show(t, {enabled: false, endpoint: '', marketing: true}); assert.equal(slot.hidden, false); assert.ok(words.startsWith(APPROVED), words); assert.match(words, /Ask Tony for your link\. No account needed\.$/);
+test('switched on, it shows only the approved words', t => {
+  const {slot, words, d} = show(t, {enabled: false, endpoint: '', marketing: true}); assert.equal(slot.hidden, false); assert.equal(words, APPROVED);
   assert.doesNotMatch(words, /instant|immediate|24\/7|text you|notif|appointment|\bAI\b|Bay One/i); assert.equal(slot.querySelector('a'), null, 'there is no public link to a private conversation');
   assert.equal(d.getElementById('bookingForm').querySelector('[data-repair-conversation-invite]'), null, 'it is not part of the form');
 });

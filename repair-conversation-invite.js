@@ -6,7 +6,7 @@
   for (const slot of document.querySelectorAll('[data-repair-conversation-invite]')) {
     const title = document.createElement('strong');
     title.textContent = 'One private conversation for your repair.';
-    slot.replaceChildren(title, 'Message the shop and pick up where you left off. Ask Tony for your link. No account needed.');
+    slot.replaceChildren(title, 'Message the shop and pick up where you left off.');
     slot.hidden = false;
   }
 })();
