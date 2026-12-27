@@ -48,7 +48,8 @@ function transformPage(html, name) {
     if (['my-garage-config.js','my-garage.js'].includes(local(src))) { script.remove(); continue; }
     // Saved conversations have a separate memory-only preview. The static staging
     // artifact keeps their inactive fallback, without a real conversation transport.
-    if (name === 'customer-conversation.html' && ['customer-conversation-config.js','customer-conversation.js'].includes(local(src))) {
+    // The invitation to them is left out everywhere for the same reason.
+    if (['customer-conversation-config.js','repair-conversation-invite.js'].includes(local(src)) || (name === 'customer-conversation.html' && local(src) === 'customer-conversation.js')) {
       script.remove(); continue;
     }
     if (!scriptNames.includes(local(src))) throw new Error(name + ': unreviewed script ' + src);
