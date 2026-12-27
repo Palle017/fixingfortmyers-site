@@ -33,7 +33,8 @@ function setup(t, {handler, endpoint='https://receiver.invalid', beforeScripts} 
 test('parts confirms saved quote only after a receipt and keeps customer details out of receipt storage', async t => {
   const x=setup(t,{handler:confirmed}); x.fill(); x.enter('vin','1HGCM82633A004352'); x.enter('fulfillment','installation'); x.send(); await settle();
   const body=x.requests[0].body;
-  assert.equal(body.requestType,'parts'); assert.equal(body.parts.quantity,1); assert.equal(body.parts.fulfillment,'installation');
+  assert.equal(body.requestType,'parts'); assert.equal(body.service,'Parts Order'); assert.equal(body.parts.quantity,1); assert.equal(body.parts.fulfillment,'installation');
+  assert.equal(body.parts.preference,'recommendation'); assert.match(body.details,/Parts Order request/);
   assert.equal(body.smsConsent,false); assert.equal(body.locationContract,undefined); assert.equal(body.carLocation,undefined);
   const receipt=JSON.parse(x.w.sessionStorage.getItem('pt-last-request'));
   assert.deepEqual(Object.keys(receipt).sort(),['confirmed','id','receivedAt','requestType','smsConsent'].sort());
@@ -48,7 +49,7 @@ test('parts uncertain retries preserve one key and edits create a new request', 
   assert.equal(x.requests[0].key,x.requests[1].key);
   assert.equal(x.w.sessionStorage.getItem('pt-last-request'),null);
   assert.match(x.d.getElementById('parts-status').textContent,/could not confirm receipt/);
-  assert.equal(x.d.getElementById('parts-submit').textContent,'Retry Parts Quote Request');
+  assert.equal(x.d.getElementById('parts-submit').textContent,'Retry Parts Order Request');
   x.enter('quantity','2'); x.send(); await settle();
   assert.notEqual(x.requests[2].key,x.requests[0].key);
   assert.equal(x.requests[2].body.parts.quantity,2);
@@ -79,7 +80,7 @@ test('parts missing endpoint retains every field and offers retry without drafts
   x.send();await settle();
   assert.equal(x.requests.length,0);assert.equal(x.w.sessionStorage.getItem('pt-last-request'),null);
   assert.match(x.d.getElementById('parts-status').textContent,/temporarily unavailable/);
-  assert.equal(x.d.getElementById('parts-submit').textContent,'Retry Parts Quote Request');
+  assert.equal(x.d.getElementById('parts-submit').textContent,'Retry Parts Order Request');
   assert.equal(x.d.getElementById('parts-submit').disabled,false);
   for(const [id,value] of Object.entries(optional))assert.equal(x.d.getElementById('parts-'+id).value,value);
   for(const id of ['backup','preview','text','email-draft'])assert.equal(x.d.getElementById('parts-'+id),null);

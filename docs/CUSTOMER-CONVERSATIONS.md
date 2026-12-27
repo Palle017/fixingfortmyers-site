@@ -1,5 +1,7 @@
 # Customer conversations: additive implementation contract
 
+> **Superseded on December 27, 2026 by [version 3](REPAIR-CONVERSATIONS-V3.md).** Version 2 below was never switched on. It stays as the record of what #163 to #165 prepared.
+
 Prepared source only. No portal, migration, credentials, production messages or historical import is activated by this PR.
 
 The public website remains static. Extend the **existing Cloud Intake** for durable website messages and the **existing Owner Desk** for staff replies. Do not deploy the reference Node inbox, reuse Raj Industries' database, or create another inbox. Existing Beside source identities, manual classifications, Junk, owner notes/stages, quotes, consent, receipts, media and booking work remain independent.
