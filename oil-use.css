@@ -1,0 +1,76 @@
+/* Keep the checklist scoped to the oil service page. */
+.oil-use[hidden], .oil-use [hidden] { display: none !important; }
+.oil-use, .oil-use #oil-result-title { scroll-margin-top: 9rem; }
+.service-layout > .oil-use { padding: 1rem 0 2rem; }
+.oil-use__panel {
+  --oil-accent: #9ee9f4;
+  background: #101922;
+  color: #edf6fb;
+  border: 1px solid #334555;
+  border-radius: 16px;
+  padding: clamp(1rem, 3.5vw, 2.4rem);
+  font-size: 1rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color-scheme: dark;
+}
+.oil-use__heading, .oil-use__actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; }
+.oil-use__heading { justify-content: space-between; margin-bottom: .75rem; }
+.oil-use .oil-use__kicker { color: var(--oil-accent); font-size: .8rem; text-transform: uppercase; letter-spacing: .12em; font-weight: 700; }
+.oil-use h2, .oil-use h3 { color: #fff; line-height: 1.14; margin: .35rem 0; }
+.oil-use h2 { font-size: clamp(2rem, 4vw, 3.25rem); }
+.oil-use h3 { font-size: 1.65rem; }
+.oil-use p, .oil-use legend span, .oil-use li { color: #c4d4e1; }
+.oil-use p { max-width: 72ch; margin: 0; }
+.oil-use a { color: var(--oil-accent); text-decoration: underline; text-underline-offset: .23em; }
+.oil-use__grid { display: grid; gap: 1.75rem clamp(1.5rem, 5vw, 4.5rem); grid-template-columns: repeat(2, minmax(0, 1fr)); margin-block: 1.75rem; }
+.oil-use fieldset { padding: 0; margin: 0; min-width: 0; border: 0; }
+.oil-use legend { color: #fff; font-size: 1.28rem; font-weight: 700; padding: 0 0 .5rem; border-bottom: 1px solid #344758; width: 100%; }
+.oil-use legend span { font-size: .9rem; font-weight: 400; margin-left: .35rem; }
+.oil-use label, .oil-use #oil-habits { display: block; font-weight: 600; margin: .85rem 0 .35rem; color: #edf6fb; }
+.oil-use input:not([type="checkbox"]), .oil-use select, .oil-use textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: .65rem .8rem;
+  border: 1px solid #60788b;
+  border-radius: 7px;
+  background: #0b1219;
+  color: #fff;
+  font: inherit;
+  font-size: max(1rem, 16px);
+  min-height: 46px;
+}
+.oil-use select { appearance: auto; }
+.oil-use textarea { resize: vertical; min-height: 5.8rem; margin-bottom: .4rem; }
+.oil-use input::placeholder { color: #a3b8c9; opacity: 1; }
+.oil-use__checklist label { display: flex; align-items: center; gap: .7rem; margin: 0; min-height: 44px; font-weight: 400; cursor: pointer; }
+.oil-use input[type="checkbox"] { width: 1.15rem; height: 1.15rem; flex: none; margin: 0; accent-color: var(--oil-accent); appearance: auto; }
+.oil-use .oil-use__actions { margin-top: 1rem; }
+.oil-use button, .oil-use a.oil-use__primary {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 46px;
+  padding: .7rem 1.15rem;
+  border: 1px solid #60788b;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 700;
+  color: #f5f9fc;
+  background: transparent;
+  cursor: pointer;
+  text-decoration: none;
+}
+.oil-use button.oil-use__primary, .oil-use a.oil-use__primary { background: var(--oil-accent); color: #091920; border-color: var(--oil-accent); }
+.oil-use :focus-visible, .oil-use #oil-result-title:focus { outline: 3px solid #f1c373; outline-offset: 4px; }
+.oil-use button:hover, .oil-use a:hover { border-color: #fff; text-decoration: underline; }
+.oil-use #oil-warning { color: #ffe1a6; border-left: 4px solid #efbb60; padding: .8rem 1rem; background: #302514; }
+.oil-use #oil-results { border-top: 1px solid #486072; margin-top: 1.7rem; padding-top: 1.3rem; }
+.oil-use #oil-tips { padding-left: 1.35rem; list-style: disc; margin-block: 1rem; max-width: 76ch; }
+.oil-use li { margin-bottom: .6rem; }
+.oil-use #oil-qualify p, .oil-use #oil-inspect { display: block; margin: 1.2rem 0 .85rem; }
+@media (max-width: 740px) {
+  .oil-use__grid { grid-template-columns: minmax(0,1fr); }
+  .oil-use__actions > button, .oil-use a.oil-use__primary { width: 100%; text-align: center; }
+}
