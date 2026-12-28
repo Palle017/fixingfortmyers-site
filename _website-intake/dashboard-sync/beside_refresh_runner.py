@@ -77,7 +77,7 @@ def relative_label(label):
     seconds=0 if age in ('justnow','now') else int(age[:-1])*{'s':1,'m':60,'h':3600,'d':86400,'w':604800}[age[-1]]
     return (match[1],match[3] or ''),seconds
 
-def selected_changes(inventory,checkpoint,maximum):
+def preview_groups(inventory,checkpoint):
     records=inventory.get('records')
     if not isinstance(records,list) or not records or len(records)>200:raise ScanError('CAPTURE_INCOMPLETE')
     ids=[row.get('conversation_id') for row in records]
@@ -98,7 +98,11 @@ def selected_changes(inventory,checkpoint,maximum):
             changed.append(row)
     # New previews and age resets go first; oldest checked relative rows rotate.
     recheck.sort(key=lambda row:prior.get(row['conversation_id'],{}).get('checked_at',''))
-    changed+=recheck
+    return changed,recheck
+
+def selected_changes(inventory,checkpoint,maximum):
+    fresh,recheck=preview_groups(inventory,checkpoint)
+    changed=fresh+recheck
     return changed[:maximum],len(changed)
 SELECTION_HISTORY_RUNS=32
 SELECTION_RECHECK_SECONDS=900
@@ -122,6 +126,7 @@ def selection_history(runs,observed_at,*,exclude=None):
     def artifact(path):
         if path.is_symlink() or path.stat().st_size>1_000_000:raise ValueError('invalid_selection_artifact')
         return load(path)
+    found_attempt=False
     for folder in folders:
         info['runs_inspected']+=1
         try:
@@ -158,19 +163,28 @@ def selection_history(runs,observed_at,*,exclude=None):
             for cid,at in validated:
                 previous=selection_time(history.get(cid,{}).get('attempted_at'))
                 history.setdefault(cid,{})['attempted_at']=max(previous,at).isoformat() if previous else at.isoformat()
+            # Folders are newest first. Only a validated request consumes a turn,
+            # even if its row has since scrolled out of the visible window.
+            if validated and not found_attempt:
+                found_attempt=True
+                if len(validated)==1 and evidence.get('single_slot_fresh') is True:
+                    history[validated[0][0]]['last_single_slot_fresh']=True
         except (OSError,ValueError,TypeError,AttributeError):
             info['ignored_artifacts']+=1
     return history,info
 
-def fair_visible_selection(inventory,checkpoint,maximum,history):
-    """Reserve the first slot for the oldest due visible row, including previously failed reads."""
+def fair_visible_selection(inventory,checkpoint,maximum,history,*,evidence=None):
+    """Alternate fresh and oldest-due attempts at cap one. Larger caps reserve slot one for oldest due."""
     if type(maximum) is not int or not 1<=maximum<=25:raise ScanError('LOCAL_STORAGE_UNAVAILABLE')
-    changed,total=selected_changes(inventory,checkpoint,len(inventory.get('records',[])))
+    fresh,recheck=preview_groups(inventory,checkpoint)
+    changed=fresh+recheck
+    total=len(changed)
     records=inventory['records'];prior=checkpoint.get('records',{});now=selection_time(inventory.get('captured_at'))
     changed_ids={row['conversation_id'] for row in changed}
+    history=history if isinstance(history,dict) else {}
     def times(row):
         cid=row['conversation_id'];previous=prior.get(cid,{})
-        known=history.get(cid,{}) if isinstance(history,dict) else {}
+        known=history.get(cid,{})
         known=known if isinstance(known,dict) else {}
         checked=selection_time(previous.get('checked_at'))
         attempted=selection_time(known.get('attempted_at'))
@@ -179,13 +193,35 @@ def fair_visible_selection(inventory,checkpoint,maximum,history):
         valid=[value for value in (checked,attempted) if value and (now is None or value<=now)]
         first_seen=first_seen if first_seen and (now is None or first_seen<=now) else now
         effective=max(valid) if valid else first_seen
-        return checked,effective or datetime.max.replace(tzinfo=timezone.utc)
+        pending=attempted in valid and (checked not in valid or attempted>checked)
+        return checked,effective or datetime.max.replace(tzinfo=timezone.utc),pending
+    if maximum==1 and fresh:
+        oldest_turn=any(isinstance(item,dict) and item.get('last_single_slot_fresh') is True
+                        for item in history.values())
+        # An unverified attempt stays eligible for oldest-due rotation, but
+        # cannot repeatedly take fresh priority ahead of other previews.
+        if not oldest_turn:
+            for row in fresh:
+                _,_,pending=times(row)
+                if pending:continue
+                if evidence is not None:evidence['single_slot_fresh']=True
+                return [row],total
     due=[row for row in records if row['conversation_id'] in changed_ids or times(row)[0] is None
          or now is None or (now-times(row)[0]).total_seconds()>=SELECTION_RECHECK_SECONDS
          or (now-times(row)[0]).total_seconds()<0]
-    oldest=min(due or records,key=lambda row:(times(row)[1],row['conversation_id']))
+    def oldest_key(row):
+        _,effective,pending=times(row)
+        # A failed read can share its timestamp with another row's first sighting.
+        return effective,maximum==1 and pending,row['conversation_id']
+    oldest=min(due or records,key=oldest_key)
     selected=[oldest]+[row for row in changed if row['conversation_id']!=oldest['conversation_id']]
     return selected[:maximum],total
+
+def selection_scope(maximum,evidence):
+    if maximum==1 and evidence.get('single_slot_fresh'):
+        return 'Single-slot rotation prioritized the first eligible new or changed preview.'
+    slot='Single-slot rotation' if maximum==1 else 'The first slot'
+    return slot+' samples the oldest due row by check and attempt history, or the oldest visible row by that history if none are due.'
 
 def uninspected_preview_count(inventory,checkpoint,captures):
     eligible,_=selected_changes(inventory,checkpoint,len(inventory['records']))
@@ -763,9 +799,10 @@ def _run(*,settings_path,budget_seconds,manual,requested_surface):
         checkpoint_path=refresh/'uia-checkpoint.json'
         checkpoint=load(checkpoint_path) if checkpoint_path.exists() else {'records':{}}
         history,history_info=selection_history(runs,stamp(),exclude=run_dir)
-        selected,total_changed=fair_visible_selection(inventory,checkpoint,min(25,int(settings.get('maximum_changed_threads_per_pass',25))),history)
-        unchanged_probe=total_changed==0
+        maximum=min(25,int(settings.get('maximum_changed_threads_per_pass',25)))
         selection_evidence={'format':'beside-selection-attempts/v1','attempts':[]}
+        selected,total_changed=fair_visible_selection(inventory,checkpoint,maximum,history,evidence=selection_evidence)
+        unchanged_probe=total_changed==0
         def capture_one(cid):
             return capture('thread',run_dir/('thread-'+cid+'.json'),cid=cid,inventory=run_dir/'inventory.json',
                 reserve_seconds=FINALIZATION_RESERVE_SECONDS)
@@ -826,7 +863,7 @@ def _run(*,settings_path,budget_seconds,manual,requested_surface):
             require_requested_surface(conversations,requested_surface)
             report['coverage']['archived_classification_reviews_needed']=len(review_needed_items)
             scope=f"{len(inventory['records'])} recent visible All-list conversations inventoried; {len(captures)} selected rendered threads read. {uninspected_preview_count(inventory,checkpoint,captures)} changed/due preview rows have no saved rendered capture in this pass. Not a full account export."
-            scope+=' The first slot samples the oldest due visible row using successful checks and separate attempt history.'
+            scope+=' '+selection_scope(maximum,selection_evidence)
             if unchanged_probe:scope+=' No changed preview was detected; one visible thread was sampled.'
             snapshot={'format':'beside-snapshot/v1','account':{'provider_id':settings['mailbox_id'],'mailbox_id':settings['mailbox_id']},
                 'collected_at':observed,'coverage':{'complete':False,'method':'authorized_browser','scope':scope,
