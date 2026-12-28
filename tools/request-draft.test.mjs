@@ -429,7 +429,7 @@ test('closing a blank tab keeps the details and retry key that another tab saved
   assert.equal(c.draft(), null);
 });
 
-test('an unused key is replaced after 30 minutes, but a key that was sent is kept', async t => {
+test('an unused timestamp already 30 minutes off when saved is replaced, but a sent key is kept', async t => {
   const minutes = n => new Date(Date.now() - n * 60000).toISOString();
   const first = visit(t);
   first.fill();
@@ -577,4 +577,155 @@ test('both repair entry documents limit asset referrers before the first resourc
     const policy = html.indexOf('<meta name="referrer" content="strict-origin">');
     assert.ok(policy >= 0 && policy < html.search(/<(link|script|img)\b/i));
   }
+});
+
+// Advance each document's entire clock, including new Date(), without changing
+// the reservation relative to the time at which the draft was actually saved.
+function atTime(tab, milliseconds) {
+  const RealDate = tab.w.Date;
+  tab.w.Date = class extends RealDate {
+    constructor(...args) { super(...(args.length ? args : [milliseconds])); }
+    static now() { return milliseconds; }
+  };
+}
+
+for (const silent of [false, true]) {
+  test(`an idle draft sent after 31 minutes saves once even after the first receipt clears storage (silent=${silent})`, async t => {
+    const server = intake();
+    const a = visit(t, {page: 'index.html', handler: server.handler});
+    a.fill();
+    const original = a.draft().next;
+    const b = visit(t, {storage: a.dump(), handler: server.handler});
+    const store = shareStorage(a, b, {silent});
+    const release = holdCount(b), count = recordEvents(a, b);
+    const start = Date.parse(original.submitted_at);
+    atTime(a, start + 31 * 60000);
+    atTime(b, start + (silent ? 48 : 95) * 60000);
+    a.send(); await settle();
+    assert.equal(received(a), true);
+    assert.equal(received(b), false);
+    assert.equal(b.calls.length, 0, 'a storage notice never submits or confirms another copy');
+    assert.equal(store.size, 0);
+    const age = a.w.Date.now() - Date.parse(a.calls[0].body.submitted_at);
+    assert.ok(age >= 0 && age < 30 * 60000);
+    b.send(); await settle();
+    assert.equal(server.saved.size, 1);
+    assert.equal(keyOf(a), keyOf(b));
+    assert.deepEqual(b.calls[0].body, a.calls[0].body);
+    assert.equal(received(b), true);
+    assert.equal(store.size, 0);
+    release();
+    if (!silent) assert.equal(count('form_submit_success'), 1);
+  });
+}
+
+test('a tab still open across the time limit keeps the timestamp of a received request', async t => {
+  const server = intake();
+  const a = visit(t, {handler: server.handler});
+  a.fill();
+  const b = visit(t, {storage: a.dump(), handler: server.handler});
+  const start = Date.parse(a.draft().next.submitted_at);
+  const store = shareStorage(a, b);
+  atTime(a, start + 29 * 60000);
+  atTime(b, start + 31 * 60000);
+  a.send(); await settle();
+  b.w.dispatchEvent(new b.w.Event('pagehide'));
+  assert.equal(store.size, 0, 'closing the idle tab must not restore private details');
+  b.send(); await settle();
+  assert.equal(server.saved.size, 1);
+  assert.deepEqual(b.calls[0].body, a.calls[0].body);
+  assert.equal(received(b), true);
+});
+
+test('an aged unsent draft restored in a new document shares its identity with its open copy', async t => {
+  const server = intake(), seed = visit(t);
+  seed.fill();
+  const draft = seed.draft();
+  const earlier = Date.now() - 31 * 60000;
+  draft.savedAt = earlier;
+  draft.next.submitted_at = new Date(earlier).toISOString();
+  const storage = {[KEY]: JSON.stringify(draft)};
+  const a = visit(t, {storage, handler: server.handler});
+  const b = visit(t, {storage, handler: server.handler});
+  shareStorage(a, b, {silent: true});
+  a.send(); await settle(); b.send(); await settle();
+  assert.equal(server.saved.size, 1);
+  assert.equal(keyOf(a), keyOf(b));
+  assert.equal(received(b), true);
+  assert.ok(Date.now() - Date.parse(a.calls[0].body.submitted_at) < 30 * 60000);
+});
+
+test('edited details after a long pause remain a distinct request', async t => {
+  const server = intake(), a = visit(t, {handler: server.handler});
+  a.fill();
+  const b = visit(t, {storage: a.dump(), handler: server.handler});
+  shareStorage(a, b);
+  const later = Date.now() + 31 * 60000;
+  atTime(a, later); atTime(b, later);
+  a.send(); await settle();
+  b.enter('vehicle', 'A different vehicle');
+  b.send(); await settle();
+  assert.equal(server.saved.size, 2);
+  assert.notEqual(keyOf(a), keyOf(b));
+  assert.ok(received(a) && received(b));
+});
+
+test('closing a silent, stale tab leaves a cleared or different draft alone', async t => {
+  const a = visit(t);
+  a.fill();
+  const b = visit(t, {storage: a.dump()}), c = visit(t);
+  const store = shareStorage(a, b, c, {silent: true});
+  a.send(); await settle();
+  atTime(b, Date.now() + 45 * 60000);
+  b.w.dispatchEvent(new b.w.Event('pagehide'));
+  assert.equal(store.size, 0);
+  c.enter('name', 'A new visitor');
+  const other = store.get(KEY);
+  b.w.dispatchEvent(new b.w.Event('pagehide'));
+  assert.equal(store.get(KEY), other);
+});
+
+test('a delayed repeat cannot erase a newer request with identical visible fields', async t => {
+  const server = intake(), a = visit(t, {handler: server.handler});
+  a.fill();
+  const old = visit(t, {storage: a.dump(), handler: server.handler}), fresh = visit(t, {handler: server.handler});
+  const store = shareStorage(a, old, fresh);
+  a.send(); await settle();
+  fresh.fill();
+  const newer = store.get(KEY);
+  assert.notEqual(JSON.parse(newer).next.key, keyOf(a));
+  old.send(); await settle();
+  assert.equal(received(old), true);
+  assert.equal(store.get(KEY), newer);
+  fresh.send(); await settle();
+  assert.equal(server.saved.size, 2);
+  assert.equal(store.size, 0);
+});
+
+test('an edit in a second copy does not save details from a received request', async t => {
+  const a = visit(t);
+  a.fill();
+  const b = visit(t, {storage: a.dump()});
+  shareStorage(a, b);
+  a.send(); await settle();
+  b.enter('name', 'Another visitor');
+  assert.equal(b.draft().attempt, null);
+  assert.equal(JSON.stringify(b.draft()).includes('Synthetic Visitor'), false);
+});
+
+test('silent copies in different time windows cannot save twice or claim an unverified receipt', async t => {
+  const server = intake(), a = visit(t, {handler: server.handler});
+  a.fill();
+  const b = visit(t, {storage: a.dump(), handler: server.handler});
+  const start = Date.parse(a.draft().next.submitted_at);
+  shareStorage(a, b, {silent: true});
+  atTime(a, start + 29 * 60000);
+  atTime(b, start + 31 * 60000);
+  a.send(); await settle(); b.send(); await settle();
+  assert.equal(server.saved.size, 1);
+  assert.equal(keyOf(a), keyOf(b));
+  assert.ok(received(a));
+  assert.equal(received(b), false);
+  assert.match(b.field('status').textContent, /could not confirm.*other tab.*receipt/i);
+  assert.equal(b.field('vehicle').value, '2014 Honda Civic');
 });

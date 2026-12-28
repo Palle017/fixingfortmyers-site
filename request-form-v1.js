@@ -147,17 +147,25 @@
   let draftNote = null, savedAttempt = null, draftDone = false, draftUsed = false;
   // The retry key is made with the saved details, not when Send is pressed. Every tab
   // that opens this draft then has the same key, so the intake keeps one request even
-  // if the tabs cannot see each other. An unused key is replaced after 30 minutes, so
-  // the submitted time stays honest and a later visit counts as a new request.
-  const unusedKeyMaxAge = 30 * 60 * 1000;
+  // if the tabs cannot see each other. A new draft or changed details get a new key.
+  // Refresh only the time for an idle draft. Two copies must never invent two keys.
+  const timeWindow = 30 * 60 * 1000;
   let reserved = null;
   const isFor = (record, fingerprint) => record?.fingerprint === fingerprint && typeof record.submitted_at === 'string' &&
     typeof record.key === 'string' && /^[A-Za-z0-9-]{1,128}$/.test(record.key);
-  const isUnused = (record, fingerprint) => isFor(record, fingerprint) &&
-    Math.abs(Date.now() - Date.parse(record.submitted_at)) < unusedKeyMaxAge;
-  const reserve = fingerprint => {
-    if (!isUnused(reserved, fingerprint)) {
-      reserved = {fingerprint, key: newRequestKey(), submitted_at: new Date().toISOString()};
+  // A reservation must have been valid when saved, even if the visitor returned
+  // much later. Discard malformed timestamps or inconsistent device clocks.
+  const savedReservation = (draft, fingerprint) => isFor(draft?.next, fingerprint) &&
+    Math.abs(draft.savedAt - Date.parse(draft.next.submitted_at)) < timeWindow;
+  const reserve = (fingerprint, now = Date.now()) => {
+    if (!isFor(reserved, fingerprint)) {
+      reserved = {fingerprint, key: newRequestKey(), submitted_at: new Date(now).toISOString()};
+    } else {
+      // Use the same half-hour boundary in every copy, even without storage events.
+      // A sent attempt always keeps its exact timestamp because intake compares it.
+      const start = Date.parse(reserved.submitted_at);
+      const windows = Math.floor((now - start) / timeWindow);
+      if (windows) reserved = {...reserved, submitted_at: new Date(start + windows * timeWindow).toISOString()};
     }
     return reserved;
   };
@@ -179,6 +187,14 @@
   };
   window.addEventListener('storage', event => {
     if (event.key === receivedKey && event.newValue) counted.add(event.newValue);
+    // Remember a matching send before its receipt clears storage. Never send or
+    // display a receipt on the strength of a notification from a different tab.
+    if (event.key === draftKey && event.newValue && reserved && !inFlight && !draftDone) {
+      try {
+        const prior = JSON.parse(event.newValue)?.attempt;
+        if (prior?.key === reserved.key && isFor(prior, reserved.fingerprint)) resume(prior);
+      } catch (_) { /* Ignore malformed storage notices. */ }
+    }
   });
   const draftText = value => typeof value === 'string' ? value : '';
   const collectDraft = () => {
@@ -202,8 +218,10 @@
       if (attempt?.fingerprint !== fingerprint) resume(readDraft()?.attempt);
       const sent = attempt?.fingerprint === fingerprint;
       // Do not bring back a request the shop has already received.
-      if (isCounted((sent ? attempt : reserve(fingerprint)).key)) return;
-      store.setItem(draftKey, JSON.stringify({v: 1, savedAt: Date.now(), fields, attempt: savedAttempt, next: sent ? null : reserved}));
+      const savedAt = Date.now();
+      if (isCounted((sent ? attempt : reserve(fingerprint, savedAt)).key)) return;
+      if (savedAttempt && isCounted(savedAttempt.key)) savedAttempt = null;
+      store.setItem(draftKey, JSON.stringify({v: 1, savedAt, fields, attempt: savedAttempt, next: sent ? null : reserved}));
       draftUsed = true;
     } catch (_) { /* A full or blocked store just means no draft is kept. */ }
   };
@@ -286,7 +304,7 @@
     // Reuse the idempotency key of an earlier, unconfirmed send of the same details,
     // so resubmitting a restored draft is a retry and the intake does not save it twice.
     if (resume(draft.attempt)) submit.textContent = 'Retry request';
-    else if (isUnused(draft.next, JSON.stringify(payload()))) reserved = draft.next;
+    else if (savedReservation(draft, JSON.stringify(payload()))) reserved = draft.next;
     else saveDraft(); // Share a fresh key with tabs opened after this one.
     if (restored) { draftUsed = true; showDraftNote(); }
   };
@@ -335,7 +353,16 @@
   };
   for (const eventName of ['input', 'change', 'focusin']) form.addEventListener(eventName, startForm);
   for (const eventName of ['input', 'change']) form.addEventListener(eventName, saveDraft);
-  window.addEventListener('pagehide', saveDraft);
+  window.addEventListener('pagehide', () => {
+    // A closing, unchanged copy must not recreate cleared customer details or
+    // overwrite a newer draft, including when storage notifications were blocked.
+    if (draftUsed && !draftDone && !inFlight) {
+      const saved = readDraft(), fingerprint = JSON.stringify(payload());
+      const own = attempt?.fingerprint === fingerprint ? attempt : reserved;
+      if (own?.fingerprint === fingerprint && own.key !== (saved?.next ?? saved?.attempt)?.key) return;
+    }
+    saveDraft();
+  });
 
   const clearStatus = () => {
     if (!inFlight) status.textContent = '';
@@ -376,8 +403,10 @@
     }
     draftDone = true;
     savedAttempt = null;
-    // Another tab may have saved different details meanwhile. Remove only what was sent.
-    if (JSON.stringify(readDraft()?.fields) === JSON.stringify(collectDraft())) removeDraft();
+    // Another tab can start a new request with identical details. Clear only our send.
+    const saved = readDraft();
+    if (!saved?.next && saved?.attempt?.key === attempt.key &&
+        JSON.stringify(saved.fields) === JSON.stringify(collectDraft())) removeDraft();
     // Browsers can refill a form after Back. Leave nothing there to send a second time.
     for (const id of Object.values(draftFields)) if ($(id)) $(id).value = '';
     hideDraftNote();
@@ -416,8 +445,7 @@
     if (attempt?.fingerprint !== fingerprint) {
       const draft = readDraft();
       if (!resume(draft?.attempt)) {
-        // If two tabs replaced an old unused key, the one in the saved draft wins.
-        if (isUnused(draft?.next, fingerprint)) reserved = draft.next;
+        if (savedReservation(draft, fingerprint)) reserved = draft.next;
         const {key, submitted_at} = reserve(fingerprint);
         attempt = {fingerprint, key, data: {...data, submitted_at}, prepareClaim: true};
       }
@@ -452,7 +480,7 @@
     status.textContent = 'Sending your request. Keep this page open.';
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
-    let awaitingReceipt = false;
+    let awaitingReceipt = false, conflict = false;
     try {
       // Do not re-key a failed or restored draft, or put the proof in the draft.
       if (current.prepareClaim && window.PT_GARAGE) {
@@ -470,6 +498,7 @@
         method:'POST', headers:{'Content-Type':'application/json', 'Idempotency-Key':current.key},
         body, credentials:'omit', referrerPolicy:'no-referrer', signal:controller.signal
       });
+      conflict = response.status === 409;
       if (!response.ok) throw new Error('http_failure');
       const receipt = await response.json();
       if (receipt?.ok !== true || receipt.received !== true || typeof receipt.id !== 'string' || !receipt.id.trim()) throw new Error('unacknowledged');
@@ -484,8 +513,10 @@
         current.unconfirmed = true;
         form.dispatchEvent(new Event('pt:submit-unconfirmed'));
       }
-      status.textContent = (navigator.onLine === false ? 'You appear to be offline. ' : controller.signal.aborted ? 'This is taking longer than expected. ' : '') +
-        'We could not confirm your request. Your details are still here. Retry this request, or call (239) 397-2048.';
+      status.textContent = conflict
+        ? 'We could not confirm this copy. Check your other tab for a receipt or call (239) 397-2048 before sending again.'
+        : (navigator.onLine === false ? 'You appear to be offline. ' : controller.signal.aborted ? 'This is taking longer than expected. ' : '') +
+          'We could not confirm your request. Your details are still here. Retry this request, or call (239) 397-2048.';
       submit.textContent = 'Retry request';
       // A backend error body or thrown exception may contain PII: log a fixed message only.
       console.error('Repair request submission failed.');
