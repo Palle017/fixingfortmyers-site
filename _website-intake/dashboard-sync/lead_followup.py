@@ -3,7 +3,7 @@
 Runs inside the existing Owner Desk Sync task. Reads the dashboard baseline with the
 existing private sync credentials and sends operator pushes (ntfy-style URLs) to Tony
 and Raj only. It never contacts customers, never writes leads and never changes stages.
-Pushes carry no customer name, number or email: push topics are not private.
+Push topics are not private. Keep all lead free text in the authenticated dashboard.
 Off until the private config has followup.enabled = true and both push URLs.
 """
 from __future__ import annotations
@@ -16,19 +16,19 @@ from urllib import error, request
 
 # Minutes after the lead was received (provider time), who is pushed, how loudly.
 LADDER = ((0, 'tony', 'default'), (15, 'tony', 'high'), (30, 'tony', 'max'), (60, 'raj', 'high'))
+RECIPIENTS = ('tony', 'raj')
 # Stages a lead sits in before anyone has worked it. Anything else counts as touched.
 OPEN_STAGES = {'current_review', 'call_info', 'needs_first_contact', 'new'}
 OFFLINE_ALARM_MINUTES = 15
 DIGEST_HOUR_ET = 8
 KEEP_SENT_DAYS = 7
 
+MISSING_STRANDED = re.compile(r"\bvehicle\s+stranded\s*:\s*not\s+provided\b", re.I)
 EMERGENCY = re.compile(r"\b(?:stranded|side of the road|broke(?:n)? down|need(?:s)? a tow|towing|stuck on|won.?t move)\b", re.I)
 BIG_JOB = re.compile(r"\b(?:overheat\w*|running hot|temp(?:erature)? gauge|coolant|steam\w*|head gasket|white smoke|"
     r"knock\w*|engine (?:noise|swap|replace\w*|seiz\w*|rebuild)|rebuil\w*|timing (?:chain|belt)|misfir\w*|"
     r"transmission|tranny|slipping|won.?t shift|no.?start|won.?t start|doesn.?t start|cranks? but|"
     r"burning oil|blue smoke|hydro-?lock\w*)\b", re.I)
-PHONE = re.compile(r"\+?\d[\d\s().-]{6,}\d")
-EMAIL = re.compile(r"\S+@\S+")
 
 
 class FollowupError(Exception):
@@ -58,6 +58,7 @@ def eastern(now):
 
 def priority(lead):
     text = ' '.join(str(lead.get(k) or '') for k in ('concern', 'vehicle'))
+    text = MISSING_STRANDED.sub(' ', text)
     if (lead.get('stranded') == 'yes' and lead.get('starts') == 'no') or EMERGENCY.search(text):
         return 'emergency'
     return 'big_job' if BIG_JOB.search(text) else 'normal'
@@ -84,24 +85,18 @@ def due_steps(lead, now, sent):
     return list(grouped.values())
 
 
-def scrub(value, limit):
-    text = EMAIL.sub('[email]', PHONE.sub('[number]', str(value or ''))).replace('\n', ' ').strip()
-    return text if len(text) <= limit else text[:limit - 1].rstrip() + '…'
-
-
 def push_message(lead, step, kind, dashboard_url=''):
     minutes, who, level = step
     label = {'emergency': 'EMERGENCY', 'big_job': 'BIG JOB', 'normal': 'New lead'}[kind]
-    vehicle = scrub(lead.get('vehicle') or 'vehicle not given', 60)
     if minutes == 0:
-        title = f"{label}: {vehicle}"
+        title = label
     elif who == 'raj':
-        title = f"{label} not contacted in {minutes} min: {vehicle}"
+        title = f"{label} not contacted in {minutes} min"
     else:
-        title = f"Still not contacted ({minutes} min) - {label}: {vehicle}"
-    source = 'Phone call (Beside)' if str(lead.get('source', '')).startswith('beside') else 'Website request'
-    body = f"{source}. {scrub(lead.get('concern'), 220) or 'No description.'}\nOpen Owner Desk, call the customer, then update the card."
-    return {'title': title.encode('ascii', 'replace').decode('ascii'), 'body': body,
+        title = f"Still not contacted ({minutes} min) - {label}"
+    source = 'Phone call' if str(lead.get('source', '')).startswith('beside') else 'Website request'
+    body = f"{source}. Sign in to Owner Desk to review the lead, call the customer, and update the card."
+    return {'title': title, 'body': body,
             'priority': 'urgent' if level == 'max' or kind == 'emergency' else level,
             'click': dashboard_url, 'tags': 'rotating_light' if kind != 'normal' else 'wrench'}
 
@@ -116,11 +111,10 @@ def offline_alarm(worker_online, now, state):
     state['offline_since'] = since.isoformat()
     if state.get('offline_alarm_sent') or now - since < timedelta(minutes=OFFLINE_ALARM_MINUTES):
         return None
-    state['offline_alarm_sent'] = now.isoformat()
-    return {'title': 'Beside calls are not reaching Owner Desk',
-            'body': f"The Beside scan has been offline for {int((now - since).total_seconds() // 60)} min. "
-                    'Check the shop laptop is awake and Beside is signed in to Chrome.',
-            'priority': 'high', 'click': '', 'tags': 'warning'}
+    return f'outage:{since.isoformat()}', {
+        'title': 'Beside calls are not reaching Owner Desk',
+        'body': f"Offline for {int((now - since).total_seconds() // 60)} min. Sign in to Owner Desk to check status.",
+        'priority': 'high', 'tags': 'warning'}
 
 
 def digest(open_new, older_review, now, state):
@@ -128,12 +122,12 @@ def digest(open_new, older_review, now, state):
     day = local.date().isoformat()
     if local.hour < DIGEST_HOUR_ET or state.get('digest_day') == day or open_new + older_review == 0:
         return None
-    state['digest_day'] = day
     parts = [f"{open_new} lead(s) not yet contacted"] if open_new else []
     if older_review:
         parts.append(f"{older_review} older card(s) still in review")
-    return {'title': 'Open leads this morning', 'body': '; '.join(parts) + '. Open Owner Desk to work them.',
-            'priority': 'default', 'click': '', 'tags': 'clipboard'}
+    return f'digest:{day}', {
+        'title': 'Open leads this morning', 'body': '; '.join(parts) + '. Sign in to Owner Desk to review them.',
+        'priority': 'default', 'tags': 'clipboard'}
 
 
 def counters(leads, start_at, now):
@@ -157,24 +151,35 @@ def counters(leads, start_at, now):
 
 
 def plan(baseline, worker_online, now, state, start_at, dashboard_url=''):
-    """Pure decision step: returns pushes to send as (state_key or None, recipient, message)."""
+    """Plan (keys, recipient, message) pushes. Only run() records accepted deliveries."""
     if baseline.get('complete') is not True or not isinstance(baseline.get('leads'), list):
         raise FollowupError('dashboard_readback_incomplete')
     leads, sent = baseline['leads'], state.setdefault('sent', {})
+    open_leads = sorted((l for l in leads if is_open(l, start_at)), key=lambda l: l['received_at'])
+    active = {str(lead['id']) for lead in open_leads}
     pushes = []
-    for lead in sorted((l for l in leads if is_open(l, start_at)), key=lambda l: l['received_at']):
+    for lead in open_leads:
         kind = priority(lead)
         for step, keys in due_steps(lead, now, sent):
             pushes.append((keys, step[1], push_message(lead, step, kind, dashboard_url)))
-    for alarm in (offline_alarm(worker_online, now, state),):
-        if alarm:
-            pushes += [([], 'tony', alarm), ([], 'raj', alarm)]
     older = sum(1 for l in leads if l.get('stage') == 'current_review' and not l.get('historical')
                 and l.get('source') != 'beside-history' and l.get('folder') != 'junk'
                 and not is_open(l, start_at) and not l.get('owner_updated_at'))
-    note = digest(sum(is_open(l, start_at) for l in leads), older, now, state)
-    if note:
-        pushes += [([], 'tony', note), ([], 'raj', note)]
+    # The helpers still honor legacy whole-event markers. New sends are per recipient.
+    for event in (offline_alarm(worker_online, now, state), digest(len(open_leads), older, now, state)):
+        if event is None:
+            continue
+        event_id, message = event
+        active.add(event_id)
+        for who in RECIPIENTS:
+            key = f'{event_id}:{who}'
+            if key not in sent:
+                pushes.append(([key], who, {**message, 'click': dashboard_url}))
+
+    # Only the last component is a step or recipient. Lead IDs can contain colons.
+    cutoff = now - timedelta(days=KEEP_SENT_DAYS)
+    state['sent'] = {k: v for k, v in sent.items()
+                     if k.rpartition(':')[0] in active or (instant(v) or now) >= cutoff}
     return pushes, counters(leads, start_at, now)
 
 
@@ -182,7 +187,7 @@ def read_settings(config):
     settings = config.get('followup') or {}
     if settings.get('enabled') is not True:
         return None
-    urls = {who: settings.get(who + '_push_url') for who in ('tony', 'raj')}
+    urls = {who: settings.get(who + '_push_url') for who in RECIPIENTS}
     if not all(isinstance(u, str) and u.startswith('https://') and not re.search(r'\s', u) for u in urls.values()):
         raise FollowupError('invalid_push_urls')
     start_at = instant(settings.get('start_at'))
@@ -239,13 +244,17 @@ def run(config, fetch_baseline, private_dir, now=None, post=send_push):
             return receipt
         receipt['enabled'] = True
         state = json.loads(state_path.read_text(encoding='utf-8')) if state_path.exists() else {}
-        cutoff = now - timedelta(days=KEEP_SENT_DAYS)
-        state['sent'] = {k: v for k, v in state.get('sent', {}).items() if (instant(v) or now) >= cutoff}
         baseline, worker_online = fetch_baseline()
         pushes, stats = plan(baseline, worker_online, now, state, settings['start_at'], settings['dashboard_url'])
         delivered = failed = 0
         for keys, who, message in pushes:
-            if post(settings['urls'][who], message):
+            try:
+                accepted = post(settings['urls'][who], message)
+            except Exception as exc:
+                # Isolate each delivery and keep transport details out of the receipt.
+                receipt['error'] = type(exc).__name__
+                accepted = False
+            if accepted:
                 delivered += 1
                 for key in keys:
                     state['sent'][key] = now.isoformat()
