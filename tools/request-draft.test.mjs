@@ -950,7 +950,17 @@ test('editing a recovered retry keeps a different unsent draft intact', async t 
   again.send(); await settle();
   assert.ok(received(again));
   assert.notEqual(keyOf(again), keyOf(a));
-  assert.deepEqual(again.dump(), {[KEY]: untouched});
+  assert.equal(again.w.localStorage.getItem(KEY), untouched);
+  assert.ok(!JSON.stringify(again.dump()).includes(keyOf(again)));
+  // Another tab can still point at the original attempt. Its own receipt
+  // clears that snapshot without removing the third, unsent request.
+  const original = visit(t, {storage: again.dump(), session: {...a.w.sessionStorage}});
+  assert.equal(original.field('submit').textContent, 'Retry request');
+  original.send(); await settle();
+  assert.ok(received(original));
+  assert.equal(keyOf(original), keyOf(a));
+  assert.deepEqual(original.calls[0].body, a.calls[0].body);
+  assert.deepEqual(original.dump(), {[KEY]: untouched});
 });
 
 test('a late conflict in a silent tab cannot offer a received contact to a fresh visitor', async t => {
@@ -983,3 +993,172 @@ test('two open retries of one saved attempt clear their own temporary pointers',
   assert.equal(shared.size, 0);
   for (const tab of [a, b]) assert.deepEqual(Object.keys(tab.w.sessionStorage).filter(k => k.startsWith(KEY)), []);
 });
+
+// A retry belongs to the saved request. A second tab can restore the same
+// pointer from a failed send, a copied session, or the original draft.
+for (const opening of ['both send', 'copied session', 'restored retry', 'already open']) {
+  for (const silent of [false, true]) {
+    for (const editFirst of [false, true]) {
+      test(`diverging copies keep both requests (${opening}, silent=${silent}, editFirst=${editFirst})`, async t => {
+        const server = intake({loseFirstReply: true});
+        const a = visit(t, {page: 'index.html', handler: server.handler});
+        a.fill();
+        const before = a.dump();
+        const early = opening === 'both send' || opening === 'already open';
+        let reject = opening === 'both send';
+        const open = () => visit(t, {storage: early ? before : a.dump(),
+          session: opening === 'copied session' ? {...a.w.sessionStorage} : {},
+          handler: options => {
+            if (!reject) return server.handler(options);
+            reject = false;
+            return {ok: false, status: 503};
+          }});
+        if (!early) { a.send(); await settle(); }
+        const b = open(), shared = shareStorage(a, b, {silent});
+        if (early) { a.send(); await settle(); }
+        if (reject) {
+          b.send(); await settle();
+          assert.equal(keyOf(b), keyOf(a));
+          assert.deepEqual(b.calls[0].body, a.calls[0].body);
+        }
+        const [editor, keeper] = editFirst ? [a, b] : [b, a];
+        const original = keyOf(a), x = a.calls[0].body;
+        editor.enter('vehicle', 'Other vehicle');
+        editor.send(); await settle();
+        assert.ok(received(editor));
+        assert.notEqual(editor.calls.at(-1).headers['Idempotency-Key'], original);
+        assert.equal(server.saved.size, 2);
+        assert.ok(!JSON.stringify([...shared]).includes('Other vehicle'));
+        const restored = reloadTab(t, keeper, shared, server.handler);
+        assert.equal(restored.field('vehicle').value, x.vehicle);
+        assert.equal(restored.field('submit').textContent, 'Retry request');
+        restored.send(); await settle();
+        assert.equal(keyOf(restored), original);
+        assert.deepEqual(restored.calls[0].body, x);
+        assert.ok(received(restored));
+        assert.equal(server.saved.size, 2);
+        assert.deepEqual(restored.dump(), {}, 'both receipts remove all contact details');
+      });
+    }
+  }
+}
+
+for (const firstReceipt of ['original', 'edit']) {
+  for (const silent of [false, true]) {
+    test(`a late receipt clears only its own attempt (first=${firstReceipt}, silent=${silent})`, async t => {
+      const server = intake();
+      const releases = [];
+      const wait = options => {
+        const response = server.handler(options);
+        return new Promise(resolve => releases.push(() => resolve(response)));
+      };
+      const a = visit(t, {handler: wait});
+      a.fill(); a.send(); await settle();
+      const b = visit(t, {storage: a.dump(), session: {...a.w.sessionStorage}, handler: wait});
+      const shared = shareStorage(a, b, {silent});
+      b.enter('name', 'Other contact');
+      b.enter('phone', '2395550199');
+      b.enter('vehicle', 'Other vehicle');
+      b.send(); await settle();
+      const first = firstReceipt === 'original' ? 0 : 1;
+      releases[first](); await settle();
+      const completed = [a, b][first], pending = [b, a][first];
+      assert.ok(received(completed));
+      const remaining = JSON.stringify([...shared]);
+      assert.ok(!remaining.includes(keyOf(completed)));
+      assert.ok(!remaining.includes(completed.calls[0].body.name));
+      assert.ok(!remaining.includes(completed.calls[0].body.phone));
+      const again = reloadTab(t, pending, shared, server.handler);
+      assert.equal(again.field('vehicle').value, pending.calls[0].body.vehicle);
+      const live = shareStorage(again, pending, {silent});
+      releases[1 - first](); await settle();
+      assert.equal(live.size, 0);
+      again.send(); await settle();
+      assert.ok(received(again));
+      assert.equal(keyOf(again), keyOf(pending));
+      assert.deepEqual(again.calls[0].body, pending.calls[0].body);
+      assert.equal(server.saved.size, 2);
+      assert.equal(live.size, 0);
+    });
+  }
+}
+
+for (const silent of [false, true]) {
+  for (const edit of ['vehicle', 'service']) {
+    test(`an archived retry forks without touching a third draft (${edit}, silent=${silent})`, async t => {
+      const server = intake(), lost = options => { server.handler(options); throw Error('lost'); };
+      const a = visit(t, {handler: lost});
+      a.fill();
+      const other = visit(t, {storage: a.dump()});
+      let shared = shareStorage(a, other, {silent});
+      other.enter('vehicle', 'Unsent third vehicle');
+      const third = shared.get(KEY);
+      a.send(); await settle();
+      const session = {...a.w.sessionStorage};
+      const b = visit(t, {page: 'index.html', search: edit === 'service' ? '?service=diesel' : '',
+        session, storage: Object.fromEntries(shared), handler: lost});
+      const original = visit(t, {session, storage: b.dump(), handler: server.handler});
+      shared = shareStorage(b, original, {silent});
+      if (edit === 'vehicle') b.enter('vehicle', 'Other vehicle');
+      b.enter('notes', 'Other notes');
+      b.send(); await settle();
+      assert.notEqual(keyOf(a), keyOf(b));
+      assert.equal(shared.get(KEY), third);
+      const again = [original, b].map(tab => reloadTab(t, tab, shared, server.handler));
+      shared = shareStorage(...again, {silent});
+      for (const [i, tab] of again.entries()) {
+        assert.equal(tab.field('submit').textContent, 'Retry request');
+        tab.send(); await settle();
+        assert.ok(received(tab));
+        assert.deepEqual(tab.calls[0].body, [a, b][i].calls[0].body);
+        assert.equal(keyOf(tab), keyOf([a, b][i]));
+        assert.ok(!JSON.stringify([...shared]).includes(keyOf(tab)));
+      }
+      assert.equal(server.saved.size, 2);
+      assert.deepEqual([...shared], [[KEY, third]]);
+    });
+  }
+}
+
+test('a retry does not extend the original storage lifetime', async t => {
+  const server = intake({loseFirstReply: true});
+  const first = visit(t, {handler: server.handler});
+  first.fill(); first.send(); await settle();
+  const initial = first.dump(), pending = first.draft();
+  const later = visit(t, {storage: initial, handler: () => ({ok: false, status: 503})});
+  atTime(later, pending.savedAt + 6 * DAY);
+  later.send(); await settle();
+  assert.equal(keyOf(later), keyOf(first));
+  assert.deepEqual(later.dump(), initial);
+  const expired = visit(t, {storage: {[KEY]: JSON.stringify({...later.draft(), savedAt: Date.now() - 8 * DAY})},
+    session: {...first.w.sessionStorage}});
+  assert.equal(expired.field('phone').value, '');
+  assert.deepEqual(expired.dump(), {});
+});
+
+for (const unavailable of ['session', 'quota']) {
+  test(`a failed storage write cannot sacrifice the original pending request (${unavailable})`, async t => {
+    const server = intake({loseFirstReply: true});
+    const a = visit(t, {handler: server.handler});
+    a.fill();
+    const b = visit(t, {storage: a.dump(), handler: server.handler});
+    const shared = shareStorage(a, b);
+    if (unavailable === 'session') for (const tab of [a, b]) {
+      Object.defineProperty(tab.w, 'sessionStorage', {get() { throw Error('session storage unavailable'); }});
+    }
+    a.send(); await settle();
+    const pending = shared.get(KEY);
+    if (unavailable === 'quota') b.w.localStorage.setItem = () => { throw Error('full'); };
+    b.enter('vehicle', 'Other vehicle');
+    b.send(); await settle();
+    assert.ok(received(b));
+    assert.equal(shared.get(KEY), pending);
+    const retry = visit(t, {storage: Object.fromEntries(shared), handler: server.handler});
+    assert.equal(retry.field('vehicle').value, a.calls[0].body.vehicle);
+    retry.send(); await settle();
+    assert.ok(received(retry));
+    assert.equal(keyOf(retry), keyOf(a));
+    assert.equal(server.saved.size, 2);
+    assert.deepEqual(retry.dump(), {});
+  });
+}

@@ -127,9 +127,10 @@
   // an earlier unconfirmed send exactly and can reuse its retry key.
   const draftFields = {name: 'request-name', phone: 'request-phone', vehicle: 'request-vehicle', notes: 'request-notes', vin: 'request-vin'};
   const draftStore = () => { try { return window.localStorage; } catch (_) { return null; } };
-  // The usual case is one shared draft. If two different sends overlap, only
-  // the displaced retry needs its own slot. The tab remembers a random pointer,
-  // never the customer's fields, submission key, proof or receipt.
+  // A draft is editable until it is sent. A pending send is a snapshot shared
+  // by all its copies until that key is acknowledged, cleared or expires.
+  // A tab can inherit another tab's sessionStorage. The random pointer locates
+  // a record on reload but never gives a tab permission to overwrite a send.
   const retryPrefix = draftKey + ':retry:';
   const validSlot = slot => typeof slot === 'string' && /^[0-9a-f-]{36}$/i.test(slot);
   const tabSlot = () => { try { return window.sessionStorage.getItem(retryPrefix); } catch (_) { return null; } };
@@ -160,14 +161,18 @@
     return null;
   };
   const identity = draft => (draft?.next ?? draft?.attempt)?.key;
-  const ownSlot = key => {
+  const pending = draft => draft?.attempt && !draft.next;
+  const pointer = draft => draft?.next?.slot ?? draft?.slot;
+  const linkedDraft = key => {
     const slot = tabSlot();
-    return key && validSlot(slot) && identity(readDraft(retryPrefix + slot)) === key ? slot : null;
+    if (!key || !validSlot(slot)) return null;
+    const draft = readDraft(retryPrefix + slot);
+    return identity(draft) === key && draft.slot === slot ? draft : null;
   };
   const pendingFor = key => {
     for (const name of [draftKey, ...retrySlots()]) {
       const draft = readDraft(name);
-      if (!draft?.next && draft?.attempt?.key === key) return draft;
+      if (pending(draft) && draft.attempt.key === key) return draft;
     }
     return null;
   };
@@ -180,7 +185,7 @@
         const raw = store.getItem(name), saved = JSON.parse(raw);
         if (identity(saved) !== key && saved?.attempt?.key !== key) continue;
         if (store.getItem(name) !== raw) continue;
-        if (saved.slot === tabSlot()) pointTo(null);
+        if (pointer(saved) === tabSlot() && identity(saved) === key) pointTo(null);
         if (identity(saved) === key) store.removeItem(name);
         else {
           // Older copies could nest an unrelated attempt in an edited draft.
@@ -206,7 +211,8 @@
     Math.abs(draft.savedAt - Date.parse(draft.next.submitted_at)) < timeWindow;
   const reserve = (fingerprint, now = Date.now()) => {
     if (!isFor(reserved, fingerprint)) {
-      reserved = {fingerprint, key: newRequestKey(), submitted_at: new Date(now).toISOString()};
+      // Bind even silent copies before the first send. Keep the retry key out of the pointer.
+      reserved = {fingerprint, key: newRequestKey(), slot: newRequestKey(), submitted_at: new Date(now).toISOString()};
     } else {
       // Use the same half-hour boundary in every copy, even without storage events.
       // A sent attempt always keeps its exact timestamp because intake compares it.
@@ -253,6 +259,17 @@
     fields.callback_at = String($('request-callback-at')?.value ?? '');
     return fields;
   };
+  // A separate record must be reachable after reload. If storage is unavailable,
+  // leave existing records alone and let the visitor send from memory.
+  const writeDraft = (draft, slot, separate) => {
+    const before = tabSlot(), linked = pointTo(slot);
+    if (separate && !linked) return false;
+    if (linked && (separate || pending(draft))) draft.slot = slot;
+    try {
+      draftStore().setItem(separate ? retryPrefix + slot : draftKey, JSON.stringify(draft));
+      return true;
+    } catch (_) { pointTo(before); return false; }
+  };
   const saveDraft = () => {
     if (draftDone || form.hidden || inFlight) return;
     const fields = collectDraft(), prior = reserved;
@@ -268,42 +285,44 @@
     attempt = null;
     submit.textContent = 'Send request';
     const savedAt = Date.now(), next = reserve(fingerprint, savedAt);
-    const store = draftStore(), saved = readDraft(), slot = ownSlot(prior?.key);
-    if (!store) return;
+    const saved = readDraft(), previous = linkedDraft(prior?.key);
     const updated = {v: 1, savedAt, fields, attempt: null, next};
-    try {
-      if (slot) {
-        // Continue editing a displaced retry without taking over the shared form.
-        store.setItem(retryPrefix + slot, JSON.stringify({...updated, slot}));
-        return;
+    // Leave an unrelated draft or a pending send without a usable pointer
+    // in place. An edit of a displaced request starts a separate draft too.
+    if (previous || (saved && prior && identity(saved) !== prior.key) ||
+        (pending(saved) && !validSlot(saved.slot))) {
+      if (writeDraft(updated, next.slot, true) && previous?.next) {
+        const name = retryPrefix + previous.slot;
+        if (readDraft(name)?.next?.key === prior.key) forget(prior.key, [name]);
       }
-      // An edit may displace another tab's pending send. Keep it separate and
-      // retain its original expiry, never nest old contact details in new fields.
-      if (saved?.attempt && !saved.next && validSlot(saved.slot) && saved.slot !== tabSlot()) {
-        store.setItem(retryPrefix + saved.slot, JSON.stringify(saved));
-      }
-      store.setItem(draftKey, JSON.stringify(updated));
-      pointTo(null);
-    } catch (_) { /* A full or blocked store must not prevent sending. */ }
+      return;
+    }
+    if (pending(saved)) {
+      // Preserve the entire original snapshot before moving on, even if the
+      // editor shares its pointer. Never refresh the original expiry.
+      try { draftStore().setItem(retryPrefix + saved.slot, JSON.stringify(saved)); }
+      catch (_) { return; }
+    }
+    writeDraft(updated, next.slot, false);
   };
   const saveDraftBeforeSend = () => {
     if (isCounted(attempt.key)) return;
     const {fingerprint, key, data: {submitted_at}} = attempt;
     const saved = readDraft(), same = identity(saved) === key;
-    const previous = tabSlot(), existing = ownSlot(key);
-    const slot = existing || (same && validSlot(saved.slot) ? saved.slot : newRequestKey());
-    const linked = pointTo(slot);
-    // Never replace a different draft or revive a cleared one on Send, even
-    // if the visible fields happen to be identical.
-    if (!same && !linked) return;
+    const existing = same ? saved : linkedDraft(key) || pendingFor(key);
+    if (pending(existing)) {
+      if (validSlot(existing.slot)) pointTo(existing.slot);
+      attempt.slot = existing.slot;
+      return;
+    }
+    // Only an unsent draft with this identity may become a pending send.
+    const slot = validSlot(reserved.slot) ? reserved.slot : newRequestKey();
     const draft = {v: 1, savedAt: Date.now(), fields: collectDraft(),
       attempt: {fingerprint, key, submitted_at}, next: null};
-    if (linked) draft.slot = slot;
-    try {
-      draftStore().setItem(same ? draftKey : retryPrefix + slot, JSON.stringify(draft));
+    if (writeDraft(draft, slot, !same)) {
       attempt.slot = slot;
-      attempt.provisional = !same && !existing;
-    } catch (_) { pointTo(previous); }
+      attempt.provisional = !existing;
+    }
   };
   const hideDraftNote = () => { if (draftNote) draftNote.hidden = true; };
   const showDraftNote = () => {
@@ -347,7 +366,9 @@
       const retry = readDraft(name); // Also expire abandoned retries after seven days.
       if (slot && name === retryPrefix + slot && retry?.slot === slot) draft = retry;
     }
-    if (slot && draft?.slot !== slot) pointTo(null);
+    const target = pointer(draft);
+    if (validSlot(target)) pointTo(target);
+    else if (slot) pointTo(null);
     if (!draft) return;
     const fields = draft.fields;
     let restored = false;
@@ -381,7 +402,12 @@
     // so resubmitting a restored draft is a retry and the intake does not save it twice.
     if (resume(draft)) submit.textContent = 'Retry request';
     else if (savedReservation(draft, JSON.stringify(payload()))) reserved = draft.next;
-    else saveDraft();
+    else {
+      // A service link or browser prefill can change the restored details.
+      // Fork from the displayed record without replacing a different draft.
+      if (identity(draft)) reserved = {key: identity(draft)};
+      saveDraft();
+    }
     if (restored) showDraftNote();
   };
 
@@ -409,7 +435,8 @@
     const prior = draft?.attempt, data = payload(), fingerprint = JSON.stringify(data);
     if (draft?.next || !isFor(prior, fingerprint) || (reserved && reserved.key !== prior.key)) return false;
     const {key, submitted_at} = prior;
-    reserved = {fingerprint, key, submitted_at};
+    reserved = {fingerprint, key, submitted_at, slot: draft.slot};
+    if (validSlot(draft.slot)) pointTo(draft.slot);
     attempt = {fingerprint, key, slot: draft.slot, restored: true, data: {...data, submitted_at}};
     return true;
   };
@@ -508,7 +535,7 @@
     if (attempt?.fingerprint !== fingerprint) {
       // Only restoration can adopt a saved identity. Once bound, use that key
       // even if another request with identical fields now occupies the draft.
-      if (!isFor(reserved, fingerprint) && (identity(readDraft()) === reserved?.key || ownSlot(reserved?.key))) saveDraft();
+      if (!isFor(reserved, fingerprint) && (identity(readDraft()) === reserved?.key || linkedDraft(reserved?.key))) saveDraft();
       if (!isFor(reserved, fingerprint) || !resume(pendingFor(reserved.key))) {
         const {key, submitted_at} = reserve(fingerprint);
         attempt = {fingerprint, key, data: {...data, submitted_at}, prepareClaim: true};
