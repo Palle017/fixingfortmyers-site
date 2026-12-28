@@ -14,13 +14,14 @@ const KEY = 'pt-repair-draft-v1';
 const DAY = 24 * 60 * 60 * 1000;
 
 // Each "visit" is a fresh document that shares the browser storage of the previous one.
-function visit(t, {page = 'request-a-repair.html', search = '', storage = null, handler, blockedStorage = false} = {}) {
+function visit(t, {page = 'request-a-repair.html', search = '', storage = null, session = {}, handler, blockedStorage = false} = {}) {
   const errors = [], console = new VirtualConsole();
   console.on('jsdomError', error => errors.push(error.message));
   const dom = new JSDOM(read(page), {url: 'https://preview.invalid/' + (page === 'index.html' ? '' : page) + search, runScripts: 'outside-only', virtualConsole: console});
   const w = dom.window, d = w.document, calls = [];
   t.after(() => { w.close(); assert.deepEqual(errors, []); });
   if (storage) for (const [k, v] of Object.entries(storage)) w.localStorage.setItem(k, v);
+  Object.assign(w.sessionStorage, session);
   if (blockedStorage) Object.defineProperty(w, 'localStorage', {get() { throw new w.DOMException('Storage blocked', 'SecurityError'); }});
   w.PT_CONTACT_CONFIG = {requestEndpoint: 'https://receiver.invalid/request-v1'};
   w.fetch = async (url, options) => {
@@ -230,6 +231,8 @@ function shareStorage(...tabs) {
       }
     };
     Object.defineProperty(tab.w, 'localStorage', {value: {
+      get length() { return data.size; },
+      key: index => [...data.keys()][index] ?? null,
       getItem: key => data.get(key) ?? null,
       setItem: (key, value) => change(key, String(value)),
       removeItem: key => change(key, null)
@@ -450,12 +453,18 @@ test('an unused timestamp already 30 minutes off when saved is replaced, but a s
   ahead.send(); await settle();
   assert.notEqual(keyOf(ahead), draft.next.key);
   assert.ok(Math.abs(Date.now() - Date.parse(ahead.calls[0].body.submitted_at)) < 60000);
-  // A copy left open past the limit follows the newer key in the saved draft.
+  // A malformed reservation was replaced with a distinct identity. The older
+  // valid copy must not borrow or delete it merely because the fields match.
   const old = visit(t, {storage: aged(1)}), renewed = visit(t, {storage: aged(31)});
-  shareStorage(renewed, old);
-  old.send(); renewed.send(); await settle();
-  assert.equal(keyOf(old), keyOf(renewed));
-  assert.deepEqual(old.calls[0].body, renewed.calls[0].body);
+  const own = old.draft().next, replacement = renewed.draft().next;
+  const shared = shareStorage(renewed, old);
+  old.send(); await settle();
+  assert.equal(keyOf(old), own.key);
+  assert.equal(JSON.parse(shared.get(KEY)).next.key, replacement.key);
+  renewed.send(); await settle();
+  assert.equal(keyOf(renewed), replacement.key);
+  assert.notEqual(keyOf(old), keyOf(renewed));
+  assert.equal(shared.size, 0);
   const sent = {fingerprint: draft.next.fingerprint, key: draft.next.key, submitted_at: minutes(6 * 24 * 60)};
   const retry = visit(t, {storage: {[KEY]: JSON.stringify({...draft, attempt: sent, next: null})}});
   retry.send(); await settle();
@@ -728,4 +737,249 @@ test('silent copies in different time windows cannot save twice or claim an unve
   assert.equal(received(b), false);
   assert.match(b.field('status').textContent, /could not confirm.*other tab.*receipt/i);
   assert.equal(b.field('vehicle').value, '2014 Honda Civic');
+});
+
+// Multiple documents may hold the same draft, then edit it into separate requests.
+// Only the tab's opaque retry pointer follows it through a reload.
+function reloadTab(t, tab, shared, handler) {
+  tab.w.dispatchEvent(new tab.w.Event('pagehide'));
+  return visit(t, {storage: Object.fromEntries(shared), session: {...tab.w.sessionStorage}, handler});
+}
+
+for (const failure of ['lost response', '503']) {
+  for (const silent of [false, true]) {
+    test(`a separate receipt preserves a retry across reload after ${failure} (silent=${silent})`, async t => {
+      const server = intake({loseFirstReply: failure === 'lost response'});
+      const a = visit(t, {page: 'index.html', handler: server.handler});
+      a.fill();
+      const b = visit(t, {storage: a.dump(), handler: failure === '503'
+        ? () => ({ok: false, status: 503}) : server.handler});
+      const shared = shareStorage(a, b, {silent});
+      b.enter('vehicle', 'Second vehicle');
+      b.send(); await settle();
+      assert.equal(b.field('submit').textContent, 'Retry request');
+      const pending = shared.get(KEY);
+      a.send(); await settle();
+      assert.ok(received(a));
+      assert.equal(shared.get(KEY), pending, 'the other receipt leaves this retry intact');
+      const retry = reloadTab(t, b, shared, server.handler);
+      assert.equal(retry.field('vehicle').value, 'Second vehicle');
+      assert.equal(retry.field('submit').textContent, 'Retry request');
+      retry.send(); await settle();
+      assert.equal(keyOf(retry), keyOf(b));
+      assert.deepEqual(retry.calls[0].body, b.calls[0].body);
+      assert.notEqual(keyOf(retry), keyOf(a));
+      assert.ok(received(retry));
+      assert.equal(server.saved.size, 2);
+      assert.deepEqual(retry.dump(), {});
+    });
+  }
+}
+
+for (const identical of [true, false]) {
+  test(`a silent old copy cannot borrow or erase a fresh reservation (identical=${identical})`, async t => {
+    const server = intake();
+    const a = visit(t, {handler: server.handler});
+    a.fill();
+    const b = visit(t, {storage: a.dump(), handler: server.handler});
+    const fresh = visit(t, {handler: server.handler});
+    const shared = shareStorage(a, b, fresh, {silent: true});
+    a.send(); await settle();
+    fresh.fill();
+    if (!identical) fresh.enter('vehicle', 'New request');
+    const untouched = shared.get(KEY);
+    const freshKey = JSON.parse(untouched).next.key;
+    b.send(); await settle();
+    assert.equal(keyOf(b), keyOf(a));
+    assert.deepEqual(b.calls[0].body, a.calls[0].body);
+    assert.equal(server.saved.size, 1);
+    assert.equal(shared.get(KEY), untouched);
+    assert.equal(shared.size, 1);
+    fresh.send(); await settle();
+    assert.equal(keyOf(fresh), freshKey);
+    assert.notEqual(keyOf(fresh), keyOf(b));
+    assert.equal(server.saved.size, 2);
+    assert.equal(shared.size, 0);
+  });
+}
+
+for (const silent of [false, true]) {
+  test(`delayed receipt removes only the first contact after the editing tab closes (silent=${silent})`, async t => {
+    let release;
+    const a = visit(t, {handler: () => new Promise(resolve => { release = resolve; })});
+    a.fill();
+    const b = visit(t, {storage: a.dump()});
+    const shared = shareStorage(a, b, {silent});
+    a.send(); await settle();
+    b.enter('name', 'Next visitor');
+    b.enter('phone', '2025550199');
+    b.enter('vehicle', 'Next vehicle');
+    b.w.dispatchEvent(new b.w.Event('pagehide'));
+    const edited = shared.get(KEY);
+    b.w.close();
+    release(reply()); await settle();
+    assert.ok(received(a));
+    assert.equal(shared.get(KEY), edited);
+    assert.equal(shared.size, 1);
+    assert.doesNotMatch(JSON.stringify([...shared]), /Synthetic Visitor|555-0100|5550100/);
+    assert.ok(!JSON.stringify([...shared]).includes(keyOf(a)));
+    const fresh = visit(t, {storage: Object.fromEntries(shared)});
+    assert.equal(fresh.field('name').value, 'Next visitor');
+    assert.equal(fresh.field('phone').value, '2025550199');
+    assert.equal(fresh.draft().attempt, null);
+    fresh.send(); await settle();
+    assert.equal(keyOf(fresh), JSON.parse(edited).next.key);
+    assert.deepEqual(fresh.dump(), {});
+  });
+}
+
+test('an old Clear button cannot delete a newer pending request', async t => {
+  const seed = visit(t);
+  seed.fill();
+  const stale = visit(t, {storage: seed.dump()});
+  const fresh = visit(t, {storage: seed.dump(), handler: () => { throw Error('offline'); }});
+  const shared = shareStorage(stale, fresh, {silent: true});
+  fresh.enter('vehicle', 'Edited vehicle');
+  fresh.send(); await settle();
+  const expected = shared.get(KEY);
+  stale.field('draft-clear').click();
+  stale.w.dispatchEvent(new stale.w.Event('pagehide'));
+  assert.equal(shared.get(KEY), expected);
+  assert.equal(stale.field('vehicle').value, '');
+});
+
+for (const first of ['original', 'edited']) {
+  test(`two lost responses recover independently when the ${first} tab sends first`, async t => {
+    const server = intake();
+    const drop = options => { server.handler(options); throw Error('lost'); };
+    const a = visit(t, {handler: drop});
+    a.fill();
+    const b = visit(t, {storage: a.dump(), handler: drop});
+    const shared = shareStorage(a, b, {silent: true});
+    if (first === 'original') { a.send(); await settle(); }
+    b.enter('vehicle', 'Second vehicle');
+    b.send(); await settle();
+    if (first === 'edited') { a.send(); await settle(); }
+    assert.equal(server.saved.size, 2);
+    assert.equal(shared.size, 2, 'only the overlapping retry needs a separate record');
+    for (const tab of [a, b]) {
+      const session = JSON.stringify({...tab.w.sessionStorage});
+      assert.doesNotMatch(session, /Synthetic Visitor|5550100|555-0100|vehicle|receipt/);
+      assert.ok(!session.includes(keyOf(tab)));
+    }
+    const again = [a, b].map(tab => reloadTab(t, tab, shared, server.handler));
+    const reloaded = shareStorage(...again, {silent: true});
+    for (const i of first === 'original' ? [1, 0] : [0, 1]) {
+      const tab = again[i], original = [a, b][i];
+      assert.equal(tab.field('submit').textContent, 'Retry request');
+      tab.send(); await settle();
+      assert.ok(received(tab));
+      assert.equal(keyOf(tab), keyOf(original));
+      assert.deepEqual(tab.calls[0].body, original.calls[0].body);
+      assert.ok(!JSON.stringify([...reloaded]).includes(keyOf(tab)));
+    }
+    assert.equal(server.saved.size, 2);
+    assert.equal(reloaded.size, 0);
+  });
+}
+
+test('a displaced send keeps its exact time for a silent copy after the half-hour boundary', async t => {
+  const server = intake({loseFirstReply: true});
+  const a = visit(t, {handler: server.handler});
+  a.fill();
+  const b = visit(t, {storage: a.dump(), handler: server.handler});
+  const c = visit(t, {storage: a.dump()});
+  const shared = shareStorage(a, b, c, {silent: true});
+  a.send(); await settle();
+  c.enter('vehicle', 'Separate unsent draft');
+  const untouched = shared.get(KEY);
+  atTime(b, Date.now() + 61 * 60000);
+  b.send(); await settle();
+  assert.deepEqual(b.calls[0].body, a.calls[0].body);
+  assert.equal(keyOf(b), keyOf(a));
+  assert.equal(server.saved.size, 1);
+  assert.ok(received(b));
+  assert.equal(shared.get(KEY), untouched);
+  assert.equal(shared.size, 1);
+});
+
+test('a receipt strips only its nested attempt from a previously saved mixed draft', async t => {
+  let release;
+  const a = visit(t, {handler: () => new Promise(resolve => { release = resolve; })});
+  a.fill(); a.send(); await settle();
+  const next = visit(t);
+  next.enter('name', 'Separate visitor');
+  const newer = next.draft();
+  a.w.localStorage.setItem(KEY, JSON.stringify({...newer, attempt: a.draft().attempt}));
+  release(reply()); await settle();
+  assert.deepEqual(a.draft(), newer);
+  assert.doesNotMatch(JSON.stringify(a.dump()), /Synthetic Visitor|5550100/);
+});
+
+test('expired displaced retries are removed even when the originating tab is gone', async t => {
+  const a = visit(t, {handler: () => { throw Error('offline'); }});
+  a.fill();
+  const b = visit(t, {storage: a.dump()});
+  const shared = shareStorage(a, b);
+  a.send(); await settle();
+  b.enter('name', 'Visitor Two');
+  const storage = Object.fromEntries(shared);
+  const extra = Object.keys(storage).find(k => k !== KEY);
+  assert.ok(extra);
+  storage[extra] = JSON.stringify({...JSON.parse(storage[extra]), savedAt: Date.now() - 8 * DAY});
+  const fresh = visit(t, {storage});
+  assert.equal(fresh.field('name').value, 'Visitor Two');
+  assert.deepEqual(Object.keys(fresh.dump()), [KEY]);
+});
+
+test('editing a recovered retry keeps a different unsent draft intact', async t => {
+  const a = visit(t, {handler: () => { throw Error('offline'); }});
+  a.fill();
+  const b = visit(t, {storage: a.dump()});
+  const shared = shareStorage(a, b, {silent: true});
+  b.enter('vehicle', 'Separate unsent draft');
+  const untouched = shared.get(KEY);
+  a.send(); await settle();
+  const recovered = reloadTab(t, a, shared);
+  assert.equal(recovered.field('submit').textContent, 'Retry request');
+  recovered.enter('vehicle', 'Corrected vehicle');
+  assert.equal(recovered.w.localStorage.getItem(KEY), untouched);
+  const again = visit(t, {storage: recovered.dump(), session: {...recovered.w.sessionStorage}});
+  assert.equal(again.field('vehicle').value, 'Corrected vehicle');
+  assert.equal(again.field('submit').textContent, 'Send request');
+  again.send(); await settle();
+  assert.ok(received(again));
+  assert.notEqual(keyOf(again), keyOf(a));
+  assert.deepEqual(again.dump(), {[KEY]: untouched});
+});
+
+test('a late conflict in a silent tab cannot offer a received contact to a fresh visitor', async t => {
+  const server = intake(), a = visit(t, {handler: server.handler});
+  a.fill();
+  const b = visit(t, {storage: a.dump(), handler: server.handler});
+  const shared = shareStorage(a, b, {silent: true});
+  a.send(); await settle();
+  atTime(b, Date.now() + 31 * 60000);
+  b.send(); await settle();
+  assert.equal(server.saved.size, 1);
+  assert.equal(received(b), false);
+  assert.equal(b.field('name').value, 'Synthetic Visitor');
+  assert.equal(shared.size, 0, 'the failed stale copy does not repersist received contact details');
+  const fresh = visit(t, {storage: Object.fromEntries(shared)});
+  assert.equal(fresh.field('name').value, '');
+  assert.equal(fresh.field('phone').value, '');
+});
+
+test('two open retries of one saved attempt clear their own temporary pointers', async t => {
+  const server = intake({loseFirstReply: true});
+  const a = visit(t, {handler: server.handler});
+  a.fill();
+  const b = visit(t, {storage: a.dump(), handler: server.handler});
+  const shared = shareStorage(a, b);
+  a.send(); await settle();
+  b.send(); await settle();
+  a.send(); await settle();
+  assert.equal(server.saved.size, 1);
+  assert.equal(shared.size, 0);
+  for (const tab of [a, b]) assert.deepEqual(Object.keys(tab.w.sessionStorage).filter(k => k.startsWith(KEY)), []);
 });

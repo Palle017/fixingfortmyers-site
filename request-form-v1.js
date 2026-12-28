@@ -127,24 +127,71 @@
   // an earlier unconfirmed send exactly and can reuse its retry key.
   const draftFields = {name: 'request-name', phone: 'request-phone', vehicle: 'request-vehicle', notes: 'request-notes', vin: 'request-vin'};
   const draftStore = () => { try { return window.localStorage; } catch (_) { return null; } };
-  const removeDraft = () => { try { draftStore()?.removeItem(draftKey); } catch (_) { /* Drafts are optional. */ } };
-  const readDraft = () => {
-    const store = draftStore();
-    if (!store) return null;
-    let raw = null;
-    try { raw = store.getItem(draftKey); } catch (_) { return null; }
-    if (!raw) return null;
+  // The usual case is one shared draft. If two different sends overlap, only
+  // the displaced retry needs its own slot. The tab remembers a random pointer,
+  // never the customer's fields, submission key, proof or receipt.
+  const retryPrefix = draftKey + ':retry:';
+  const validSlot = slot => typeof slot === 'string' && /^[0-9a-f-]{36}$/i.test(slot);
+  const tabSlot = () => { try { return window.sessionStorage.getItem(retryPrefix); } catch (_) { return null; } };
+  const pointTo = slot => {
     try {
-      const draft = JSON.parse(raw);
-      if (!draft || typeof draft !== 'object' || !Number.isFinite(draft.savedAt) ||
-          Date.now() - draft.savedAt > draftMaxAge || !draft.fields || typeof draft.fields !== 'object') {
-        removeDraft();
-        return null;
-      }
-      return draft;
-    } catch (_) { removeDraft(); return null; }
+      if (slot) window.sessionStorage.setItem(retryPrefix, slot);
+      else window.sessionStorage.removeItem(retryPrefix);
+      return true;
+    } catch (_) { return false; }
   };
-  let draftNote = null, savedAttempt = null, draftDone = false, draftUsed = false;
+  const retrySlots = () => {
+    try {
+      const store = draftStore();
+      return Array.from({length: store.length}, (_, i) => store.key(i)).filter(name => name?.startsWith(retryPrefix));
+    } catch (_) { return []; }
+  };
+  const readDraft = (name = draftKey) => {
+    const store = draftStore();
+    let raw;
+    try {
+      raw = store?.getItem(name);
+      if (!raw) return null;
+      const draft = JSON.parse(raw);
+      if (Number.isFinite(draft?.savedAt) && Math.abs(Date.now() - draft.savedAt) <= draftMaxAge &&
+          draft.fields && typeof draft.fields === 'object') return draft;
+    } catch (_) { /* Ignore malformed or inaccessible storage. */ }
+    try { if (raw && store.getItem(name) === raw) store.removeItem(name); } catch (_) { /* Optional storage. */ }
+    return null;
+  };
+  const identity = draft => (draft?.next ?? draft?.attempt)?.key;
+  const ownSlot = key => {
+    const slot = tabSlot();
+    return key && validSlot(slot) && identity(readDraft(retryPrefix + slot)) === key ? slot : null;
+  };
+  const pendingFor = key => {
+    for (const name of [draftKey, ...retrySlots()]) {
+      const draft = readDraft(name);
+      if (!draft?.next && draft?.attempt?.key === key) return draft;
+    }
+    return null;
+  };
+  const forget = (key, names = [draftKey, ...retrySlots()]) => {
+    if (!key) return;
+    if (attempt?.key === key && attempt.slot === tabSlot()) pointTo(null);
+    const store = draftStore();
+    for (const name of names) {
+      try {
+        const raw = store.getItem(name), saved = JSON.parse(raw);
+        if (identity(saved) !== key && saved?.attempt?.key !== key) continue;
+        if (store.getItem(name) !== raw) continue;
+        if (saved.slot === tabSlot()) pointTo(null);
+        if (identity(saved) === key) store.removeItem(name);
+        else {
+          // Older copies could nest an unrelated attempt in an edited draft.
+          saved.attempt = null;
+          delete saved.slot;
+          store.setItem(name, JSON.stringify(saved));
+        }
+      } catch (_) { /* Storage failure must not hide an acknowledged receipt. */ }
+    }
+  };
+  let draftNote = null, draftDone = false;
   // The retry key is made with the saved details, not when Send is pressed. Every tab
   // that opens this draft then has the same key, so the intake keeps one request even
   // if the tabs cannot see each other. A new draft or changed details get a new key.
@@ -189,10 +236,11 @@
     if (event.key === receivedKey && event.newValue) counted.add(event.newValue);
     // Remember a matching send before its receipt clears storage. Never send or
     // display a receipt on the strength of a notification from a different tab.
-    if (event.key === draftKey && event.newValue && reserved && !inFlight && !draftDone) {
+    if ((event.key === draftKey || event.key?.startsWith(retryPrefix)) &&
+        event.newValue && reserved && !attempt && !inFlight && !draftDone) {
       try {
-        const prior = JSON.parse(event.newValue)?.attempt;
-        if (prior?.key === reserved.key && isFor(prior, reserved.fingerprint)) resume(prior);
+        const saved = JSON.parse(event.newValue);
+        if (identity(saved) === reserved.key) resume(saved);
       } catch (_) { /* Ignore malformed storage notices. */ }
     }
   });
@@ -205,33 +253,58 @@
     fields.callback_at = String($('request-callback-at')?.value ?? '');
     return fields;
   };
-  const writeDraft = () => {
-    const store = draftStore();
-    if (!store) return;
-    const fields = collectDraft();
-    const typed = ['name', 'phone', 'vehicle', 'notes', 'vin'].some(name => fields[name].trim());
-    // A tab left blank must never delete details that another tab saved.
-    if (!typed) { if (draftUsed) { draftUsed = false; removeDraft(); } return; }
-    try {
-      const fingerprint = JSON.stringify(payload());
-      // Keep another tab's unconfirmed send of these same details on record.
-      if (attempt?.fingerprint !== fingerprint) resume(readDraft()?.attempt);
-      const sent = attempt?.fingerprint === fingerprint;
-      // Do not bring back a request the shop has already received.
-      const savedAt = Date.now();
-      if (isCounted((sent ? attempt : reserve(fingerprint, savedAt)).key)) return;
-      if (savedAttempt && isCounted(savedAttempt.key)) savedAttempt = null;
-      store.setItem(draftKey, JSON.stringify({v: 1, savedAt, fields, attempt: savedAttempt, next: sent ? null : reserved}));
-      draftUsed = true;
-    } catch (_) { /* A full or blocked store just means no draft is kept. */ }
-  };
   const saveDraft = () => {
     if (draftDone || form.hidden || inFlight) return;
-    writeDraft();
+    const fields = collectDraft(), prior = reserved;
+    const typed = ['name', 'phone', 'vehicle', 'notes', 'vin'].some(name => fields[name].trim());
+    if (!typed) {
+      forget(prior?.key);
+      attempt = reserved = null;
+      return;
+    }
+    const fingerprint = JSON.stringify(payload());
+    // A blur, pagehide or equivalent edit must not reclaim another tab's slot.
+    if (prior?.fingerprint === fingerprint) return;
+    attempt = null;
+    submit.textContent = 'Send request';
+    const savedAt = Date.now(), next = reserve(fingerprint, savedAt);
+    const store = draftStore(), saved = readDraft(), slot = ownSlot(prior?.key);
+    if (!store) return;
+    const updated = {v: 1, savedAt, fields, attempt: null, next};
+    try {
+      if (slot) {
+        // Continue editing a displaced retry without taking over the shared form.
+        store.setItem(retryPrefix + slot, JSON.stringify({...updated, slot}));
+        return;
+      }
+      // An edit may displace another tab's pending send. Keep it separate and
+      // retain its original expiry, never nest old contact details in new fields.
+      if (saved?.attempt && !saved.next && validSlot(saved.slot) && saved.slot !== tabSlot()) {
+        store.setItem(retryPrefix + saved.slot, JSON.stringify(saved));
+      }
+      store.setItem(draftKey, JSON.stringify(updated));
+      pointTo(null);
+    } catch (_) { /* A full or blocked store must not prevent sending. */ }
   };
-  // Called when a send starts, before the controls are frozen, so a reload or crash
-  // mid-send keeps the details and the retry key.
-  const saveDraftBeforeSend = () => { if (!draftDone) writeDraft(); };
+  const saveDraftBeforeSend = () => {
+    if (isCounted(attempt.key)) return;
+    const {fingerprint, key, data: {submitted_at}} = attempt;
+    const saved = readDraft(), same = identity(saved) === key;
+    const previous = tabSlot(), existing = ownSlot(key);
+    const slot = existing || (same && validSlot(saved.slot) ? saved.slot : newRequestKey());
+    const linked = pointTo(slot);
+    // Never replace a different draft or revive a cleared one on Send, even
+    // if the visible fields happen to be identical.
+    if (!same && !linked) return;
+    const draft = {v: 1, savedAt: Date.now(), fields: collectDraft(),
+      attempt: {fingerprint, key, submitted_at}, next: null};
+    if (linked) draft.slot = slot;
+    try {
+      draftStore().setItem(same ? draftKey : retryPrefix + slot, JSON.stringify(draft));
+      attempt.slot = slot;
+      attempt.provisional = !same && !existing;
+    } catch (_) { pointTo(previous); }
+  };
   const hideDraftNote = () => { if (draftNote) draftNote.hidden = true; };
   const showDraftNote = () => {
     if (!draftNote) {
@@ -255,11 +328,8 @@
         if (at) at.value = '';
         const time = $('request-callback-time');
         if (time) time.hidden = true;
-        savedAttempt = null;
-        attempt = null;
-        reserved = null;
-        draftUsed = false;
-        removeDraft();
+        forget(reserved?.key);
+        attempt = reserved = null;
         hideDraftNote();
         submit.textContent = 'Send request';
         $('request-name')?.focus();
@@ -271,7 +341,13 @@
     draftNote.hidden = false;
   };
   const restoreDraft = () => {
-    const draft = readDraft();
+    const slot = tabSlot();
+    let draft = readDraft();
+    for (const name of retrySlots()) {
+      const retry = readDraft(name); // Also expire abandoned retries after seven days.
+      if (slot && name === retryPrefix + slot && retry?.slot === slot) draft = retry;
+    }
+    if (slot && draft?.slot !== slot) pointTo(null);
     if (!draft) return;
     const fields = draft.fields;
     let restored = false;
@@ -303,10 +379,10 @@
     }
     // Reuse the idempotency key of an earlier, unconfirmed send of the same details,
     // so resubmitting a restored draft is a retry and the intake does not save it twice.
-    if (resume(draft.attempt)) submit.textContent = 'Retry request';
+    if (resume(draft)) submit.textContent = 'Retry request';
     else if (savedReservation(draft, JSON.stringify(payload()))) reserved = draft.next;
-    else saveDraft(); // Share a fresh key with tabs opened after this one.
-    if (restored) { draftUsed = true; showDraftNote(); }
+    else saveDraft();
+    if (restored) showDraftNote();
   };
 
   const callbackPreference = () => {
@@ -329,12 +405,12 @@
   };
   // Continue an unconfirmed send of exactly these details. A retry still needs its own
   // reply from the intake before this tab shows a receipt.
-  const resume = prior => {
-    const fingerprint = JSON.stringify(payload());
-    if (!isFor(prior, fingerprint)) return false;
+  const resume = draft => {
+    const prior = draft?.attempt, data = payload(), fingerprint = JSON.stringify(data);
+    if (draft?.next || !isFor(prior, fingerprint) || (reserved && reserved.key !== prior.key)) return false;
     const {key, submitted_at} = prior;
-    savedAttempt = {fingerprint, key, submitted_at};
-    attempt = {fingerprint, key, restored: true, data: {...payload(), submitted_at}};
+    reserved = {fingerprint, key, submitted_at};
+    attempt = {fingerprint, key, slot: draft.slot, restored: true, data: {...data, submitted_at}};
     return true;
   };
   const track = event => {
@@ -353,16 +429,7 @@
   };
   for (const eventName of ['input', 'change', 'focusin']) form.addEventListener(eventName, startForm);
   for (const eventName of ['input', 'change']) form.addEventListener(eventName, saveDraft);
-  window.addEventListener('pagehide', () => {
-    // A closing, unchanged copy must not recreate cleared customer details or
-    // overwrite a newer draft, including when storage notifications were blocked.
-    if (draftUsed && !draftDone && !inFlight) {
-      const saved = readDraft(), fingerprint = JSON.stringify(payload());
-      const own = attempt?.fingerprint === fingerprint ? attempt : reserved;
-      if (own?.fingerprint === fingerprint && own.key !== (saved?.next ?? saved?.attempt)?.key) return;
-    }
-    saveDraft();
-  });
+  window.addEventListener('pagehide', saveDraft);
 
   const clearStatus = () => {
     if (!inFlight) status.textContent = '';
@@ -402,11 +469,7 @@
       }
     }
     draftDone = true;
-    savedAttempt = null;
-    // Another tab can start a new request with identical details. Clear only our send.
-    const saved = readDraft();
-    if (!saved?.next && saved?.attempt?.key === attempt.key &&
-        JSON.stringify(saved.fields) === JSON.stringify(collectDraft())) removeDraft();
+    forget(attempt.key);
     // Browsers can refill a form after Back. Leave nothing there to send a second time.
     for (const id of Object.values(draftFields)) if ($(id)) $(id).value = '';
     hideDraftNote();
@@ -443,14 +506,14 @@
     if (invalid.length) { $(invalid[0]).focus(); track('form_validation_error'); return; }
     const data = payload(), fingerprint = JSON.stringify(data);
     if (attempt?.fingerprint !== fingerprint) {
-      const draft = readDraft();
-      if (!resume(draft?.attempt)) {
-        if (savedReservation(draft, fingerprint)) reserved = draft.next;
+      // Only restoration can adopt a saved identity. Once bound, use that key
+      // even if another request with identical fields now occupies the draft.
+      if (!isFor(reserved, fingerprint) && (identity(readDraft()) === reserved?.key || ownSlot(reserved?.key))) saveDraft();
+      if (!isFor(reserved, fingerprint) || !resume(pendingFor(reserved.key))) {
         const {key, submitted_at} = reserve(fingerprint);
         attempt = {fingerprint, key, data: {...data, submitted_at}, prepareClaim: true};
       }
     }
-    savedAttempt = {fingerprint, key: attempt.key, submitted_at: attempt.data.submitted_at};
     saveDraftBeforeSend();
     const current = attempt;
     if (!current.attributed) {
@@ -499,6 +562,9 @@
         body, credentials:'omit', referrerPolicy:'no-referrer', signal:controller.signal
       });
       conflict = response.status === 409;
+      // Do not retain a stale, conflicting copy after another tab cleared it.
+      // Its fields remain visible here. Never remove a different pending retry.
+      if (conflict && current.provisional) forget(current.key, [retryPrefix + current.slot]);
       if (!response.ok) throw new Error('http_failure');
       const receipt = await response.json();
       if (receipt?.ok !== true || receipt.received !== true || typeof receipt.id !== 'string' || !receipt.id.trim()) throw new Error('unacknowledged');
