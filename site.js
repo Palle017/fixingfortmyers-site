@@ -275,7 +275,7 @@
   servicePages['repair-guide-thud-over-bumps'] = 'diagnostics';
   servicePages['repair-guide-lifetime-transmission-fluid'] = 'transmission';
   servicePages['repair-guide-diagnosis-before-parts'] = 'diagnostics';
-  const validService = key => typeof key === 'string' && Object.hasOwn(services,key);
+  const validService = key => typeof key === 'string' && Object.prototype.hasOwnProperty.call(services, key);
   const requestedService = new URLSearchParams(location.search).get('service');
   const pageService = servicePages[location.pathname.replace(/^\//,'').replace(/\.html$/,'')];
   const serviceKey = validService(requestedService) ? requestedService : validService(pageService) ? pageService : '';
@@ -345,7 +345,14 @@
     if (details && !details.value) details.value = walnutPrefill;
   }
   const form = byId('bookingForm');
-  if (!form || form.dataset.intakeVersion === '1') return;
+  if (!form) return;
+  if (form.dataset.intakeVersion === '1') {
+    // Only v1 signals actual sends here. Its GA4 errors also cover missing
+    // configuration, and the legacy sender reports its own attempts below.
+    form.addEventListener('pt:submit-attempted', () => reportMetric('submit_attempted', false));
+    form.addEventListener('pt:submit-unconfirmed', () => reportMetric('submit_unconfirmed', false));
+    return;
+  }
   window.PT_REPAIR_CONTEXT.applyService(serviceKey);
   const problemField = byId('request-details');
   if (problemField) problemField.addEventListener('input',()=>problemField.setCustomValidity(problemField.maxLength>0&&problemField.value.length>problemField.maxLength?'Your notes are preserved. Please shorten them to fit the form before sending.':''));

@@ -13,12 +13,13 @@ const read = file => fs.readFileSync(new URL(file, root), 'utf8');
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
 const LOCAL = ['/repair-dialog.js', '/contact-config.js', '/request-form-v1.js', '/site.js', '/repair-form-calm.js'];
 
-function load(t, page, search = '', {session={},local={},referrer,reject=false}={}) {
+function load(t, page, search = '', {session={},local={},referrer,reject=false,withoutHasOwn=false}={}) {
   const errors = [], vc = new VirtualConsole();
   vc.on('jsdomError', e => { if (!/Not implemented/.test(e.message)) errors.push(e.message); });
   const html = read(page);
   const dom = new JSDOM(html, {url: 'https://fixingfortmyers.com/' + (page === 'index.html' ? '' : page.replace(/\.html$/, '')) + search, referrer, runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: vc});
   const w = dom.window, calls = [];
+  if (withoutHasOwn) Object.defineProperty(w.Object, 'hasOwn', {value: undefined});
   Object.assign(w.sessionStorage,session);
   Object.assign(w.localStorage,local);
   t.after(() => { w.close(); assert.deepEqual(errors, []); });
@@ -47,6 +48,22 @@ async function callback(x, restore=false) {
   const leads = x.calls.filter(c => c.url === x.w.PT_CONTACT_CONFIG.requestEndpoint);
   assert.equal(leads.length,1);
   return leads[0];
+}
+
+for (const page of ['request-a-repair.html', 'index.html']) {
+  test(page + ': service callbacks work without Object.hasOwn', async t => {
+    const x = load(t, page, '?service=brakes#contact', {withoutHasOwn:true});
+    const form = x.d.getElementById('bookingForm');
+    assert.equal(form.hidden, false);
+    assert.equal(x.d.getElementById('request-service-label').hidden, false);
+    x.w.PT_REPAIR_CONTEXT.applyService('constructor');
+    assert.equal(x.d.getElementById('request-service').value, 'brakes');
+    x.d.getElementById('request-name').focus();
+    const {body} = await callback(x);
+    assert.equal(body.service, 'brakes');
+    assert.equal(x.d.getElementById('request-done').hidden, false);
+    assert.equal(Array.from(x.w.dataLayer).filter(e => e[1] === 'form_submit_success').length, 1);
+  });
 }
 
 test('both forms separate Maps, search, paid groups and referrals from customer text', async t => {

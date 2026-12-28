@@ -68,8 +68,10 @@ source keeps the same request key and omits uncertain attribution.
    after the intake returns a positive saved receipt, not when a user opens the
    form, presses Send, or opens an unsent SMS/email draft. Do not also count a
    thank-you page view as another conversion for the same request.
-   Repeated acknowledgments for the same saved receipt are deduplicated in page
-   memory. Receipt IDs are never included in an analytics event. `phone_click`
+   Open copies of the form in one browser count the same saved receipt once. This
+   is still a browser count: a closed page or a blocked tag can change it. Use the
+   saved repair requests in Owner Desk as the exact number. Receipt IDs are never
+   included in an analytics event. `phone_click`
    remains a separate interaction and does not establish an answered call.
 5. In Traffic acquisition, compare Session source / medium and Session campaign.
    On a new tagged or external arrival, the site sets native campaign fields
