@@ -71,9 +71,20 @@
     if (notesHelp) notesHelp.textContent = copy[2];
   };
   serviceField?.addEventListener('pt:service', renderService);
+  const notes = $('request-notes');
   const notesValue = () => {
-    const text = String($('request-notes')?.value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, 2000);
+    const text = String(notes?.value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();
     return text || null;
+  };
+  // Scripted prefills and restored drafts can exceed the textarea's maxlength.
+  // Keep the whole draft editable and never send a silently shortened request.
+  const validateNotes = () => {
+    if (!notes) return true;
+    const tooLong = notes.value.length > 2000;
+    notes.setCustomValidity(tooLong ? 'Your notes are preserved. Please shorten them to 2,000 characters or fewer before sending.' : '');
+    if (tooLong) notes.setAttribute('aria-invalid', 'true');
+    else notes.removeAttribute('aria-invalid');
+    return !tooLong;
   };
   // Keep native constraints for no-JS users; JS adds all three inline errors at once.
   form.noValidate = true;
@@ -350,6 +361,7 @@
         forget(reserved?.key);
         attempt = reserved = null;
         hideDraftNote();
+        clearStatus();
         submit.textContent = 'Send request';
         $('request-name')?.focus();
       });
@@ -440,6 +452,11 @@
     attempt = {fingerprint, key, slot: draft.slot, restored: true, data: {...data, submitted_at}};
     return true;
   };
+  // A handoff is not a manual edit. Replacing a pending snapshot here would
+  // turn Retry into a second request before the first one has a receipt.
+  form.addEventListener('pt:before-repair-prefill', event => {
+    if (inFlight || attempt?.unconfirmed || attempt?.restored) event.preventDefault();
+  });
   // Only fixed categories already accepted by site.js may reach analytics.
   // The private request can contain a free-text service, so never pass it through.
   const eventServices = new Map([
@@ -467,7 +484,7 @@
   window.addEventListener('pagehide', saveDraft);
 
   const clearStatus = () => {
-    if (!inFlight) status.textContent = '';
+    if (!inFlight) status.textContent = validateNotes() ? '' : notes.validationMessage;
   };
   form.addEventListener('input', clearStatus);
   form.addEventListener('change', clearStatus);
@@ -539,6 +556,14 @@
     if (inFlight || form.hidden) return;
     const invalid = Object.keys(rules).filter(id => !validate(id));
     if (invalid.length) { $(invalid[0]).focus(); track('form_validation_error'); return; }
+    if (!validateNotes()) {
+      const options = $('request-options');
+      if (options) options.open = true;
+      status.textContent = notes.validationMessage;
+      notes.focus();
+      track('form_validation_error');
+      return;
+    }
     const data = payload(), fingerprint = JSON.stringify(data);
     if (attempt?.fingerprint !== fingerprint) {
       // Only restoration can adopt a saved identity. Once bound, use that key
@@ -649,6 +674,9 @@
     loadFallback.hidden = true;
   }
   // Restore after the readiness check so a draft is only offered on a usable form.
-  if (!form.hidden) restoreDraft();
+  if (!form.hidden) {
+    restoreDraft();
+    if (!validateNotes()) status.textContent = notes.validationMessage;
+  }
   renderService();
 })();
