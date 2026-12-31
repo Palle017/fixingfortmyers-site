@@ -248,3 +248,46 @@ test('a service page keeps the selected repair through a failed callback and ret
   assert.deepEqual(saved.body, sent.body);
   assert.deepEqual(events(retry, 'form_submit_success'), ['Transmission']);
 });
+
+test('a programming request keeps its landing page category and original acquisition channel', async t => {
+  for (const [page, category, fragment] of [
+    ['auto-electrical-repair-fort-myers', 'electrical', 'used-modules'],
+    ['transmission-repair-fort-myers', 'transmission', 'transmission-programming']
+  ]) {
+    const landing = load(t, page + '.html', '?utm_source=google&utm_medium=organic&utm_campaign=gbp');
+    const {d, w} = landing;
+    const original = '/request-a-repair?service=' + category;
+    for (const selector of ['.service-hero__actions', '.mobile-contact-bar', 'main .service-cta-box']) {
+      assert.ok(d.querySelector(selector + ' a[href="' + original + '"]'), selector);
+    }
+    const link = d.querySelector('main a[href="/request-a-repair?service=programming"]');
+    assert.ok(link, page);
+    const guide = '/repair-guide-ecu-tcm-programming';
+    assert.ok(link.closest('.service-panel').querySelector('a[href="' + guide + '#' + fragment + '"]'));
+    const guidePage = new JSDOM(read(guide.slice(1) + '.html'));
+    t.after(() => guidePage.window.close());
+    assert.ok(guidePage.window.document.getElementById(fragment));
+    link.addEventListener('click', e => e.preventDefault(), {once: true});
+    link.click();
+    const clicks = Array.from(w.dataLayer).filter(e => e[1] === 'request_form_click');
+    assert.equal(clicks.length, 1);
+    assert.equal(clicks[0][2].page_service, category);
+    assert.equal(clicks[0][2].page_path, '/' + page);
+    assert.equal(clicks[0][2].placement, 'page');
+    assert.ok(!w.dataLayer.some(e => e[1] === 'form_submit_success'));
+
+    const form = load(t, 'request-a-repair.html', link.search, {
+      session: {...w.sessionStorage}, referrer: w.location.href
+    });
+    assert.match(form.d.getElementById('request-service-label').textContent, /Module programming/);
+    form.d.getElementById('request-notes').value = 'EXAMPLE PART';
+    const {body} = await callback(form);
+    assert.equal(body.channel, 'gbp');
+    assert.equal(body.source, 'site_form_v1');
+    assert.equal(body.service, 'programming');
+    const saved = Array.from(form.w.dataLayer).filter(e => e[1] === 'form_submit_success');
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0][2].service, 'Module programming');
+    assert.doesNotMatch(JSON.stringify([w.dataLayer, form.w.dataLayer]), /EXAMPLE PART|fake-receipt/);
+  }
+});
