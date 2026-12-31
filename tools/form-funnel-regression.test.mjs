@@ -204,6 +204,7 @@ test('repair form events use only a supported service label on both entry points
     ['walnut', 'Walnut blasting / carbon cleaning'], ['no-start', 'Electrical / no-start'],
     ['electrical', 'Electrical / no-start'], ['diagnostics', 'Diagnosis / not sure yet'],
     ['programming', 'Module programming'], ['brakes', 'Brakes'],
+    ['injector', 'Injector cleaning'], ['injector-cleaning', undefined],
     ['PRIVATE SERVICE', undefined], ['constructor', undefined], ['', undefined]
   ];
   for (const page of ['index.html', 'request-a-repair.html']) {
