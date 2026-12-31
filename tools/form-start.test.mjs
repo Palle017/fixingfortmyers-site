@@ -153,8 +153,10 @@ test('a metrics outage never blocks intake, retry or the saved receipt', async t
 
 test('both callback pages load the current form controls and contact links', () => {
   const html = read('request-a-repair.html') + read('index.html');
-  for (const file of ['site.js','request-form-v1.js']) {
-    assert.equal(html.split('/' + file + '?v=20261227-draft-key').length - 1, 2, file);
+  for (const page of ['index.html', 'request-a-repair.html']) {
+    const entry = read(page);
+    assert.equal(entry.split('/site.js?v=20261227-draft-key').length - 1, 1, page);
+    assert.equal(entry.split('/request-form-v1.js?v=20261231-bayone-notes').length - 1, 1, page);
   }
   assert.equal(html.split('/my-garage-config.js?v=20261221-garage').length - 1, 2);
   for (const file of ['repair-dialog.js','request-form-v1.css']) {

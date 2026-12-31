@@ -197,3 +197,97 @@ test('every request-a-repair link on public pages points at the real form page',
   }
   assert.ok(links > 50, `expected many request links, found ${links}`);
 });
+
+test('repair form events use only a supported service label on both entry points', async t => {
+  const cases = [
+    ['engine', 'Engine'], ['transmission', 'Transmission'], ['diesel', 'Diesel'],
+    ['walnut', 'Walnut blasting / carbon cleaning'], ['no-start', 'Electrical / no-start'],
+    ['electrical', 'Electrical / no-start'], ['diagnostics', 'Diagnosis / not sure yet'],
+    ['programming', 'Module programming'], ['brakes', 'Brakes'],
+    ['PRIVATE SERVICE', undefined], ['constructor', undefined], ['', undefined]
+  ];
+  for (const page of ['index.html', 'request-a-repair.html']) {
+    for (const [key, label] of cases) {
+      const x = load(t, page, '?service=' + encodeURIComponent(key) + '&utm_content=PRIVATE#contact', {
+        referrer: 'https://www.google.com/search?q=PRIVATE'
+      });
+      x.d.getElementById('request-name').focus();
+      const {body} = await callback(x);
+      assert.equal(body.service, key || null);
+      assert.equal(body.channel, 'google_organic');
+      const events = Array.from(x.w.dataLayer).filter(e => e[0] === 'event' && e[1].startsWith('form_'));
+      assert.deepEqual(events.map(e => e[1]), ['form_start', 'form_submit_attempt', 'form_submit_success']);
+      for (const [, event, params] of events) {
+        assert.equal(params.service, label, [page, key, event].join(' '));
+        if (!label) assert.ok(!('service' in params));
+      }
+      assert.doesNotMatch(JSON.stringify(events), /PRIVATE|Example Driver|2025550100|Example car|fake-receipt|WALNUT10|constructor/);
+      x.w.close();
+    }
+  }
+});
+
+test('a service page keeps the selected repair through a failed callback and retry', async t => {
+  const landing = load(t, 'transmission-repair-fort-myers.html', '?utm_source=google&utm_medium=organic&utm_campaign=gbp');
+  const target = landing.d.querySelector('.service-hero__actions a').getAttribute('href');
+  assert.equal(target, '/request-a-repair?service=transmission');
+  const pending = load(t, 'request-a-repair.html', new URL(target, landing.w.location).search, {
+    session: {...landing.w.sessionStorage}, referrer: landing.w.location.href, reject:true
+  });
+  const sent = await callback(pending);
+  assert.equal(sent.body.service, 'transmission');
+  assert.equal(sent.body.channel, 'gbp');
+  const events = (x, name) => Array.from(x.w.dataLayer).filter(e => e[1] === name).map(e => e[2].service);
+  assert.deepEqual(events(pending, 'form_submit_success'), []);
+  assert.deepEqual(events(pending, 'form_submit_error'), ['Transmission']);
+  const retry = load(t, 'request-a-repair.html', '', {
+    session: {...pending.w.sessionStorage}, local: {...pending.w.localStorage}
+  });
+  const saved = await callback(retry, true);
+  assert.equal(saved.headers['Idempotency-Key'], sent.headers['Idempotency-Key']);
+  assert.deepEqual(saved.body, sent.body);
+  assert.deepEqual(events(retry, 'form_submit_success'), ['Transmission']);
+});
+
+test('a programming request keeps its landing page category and original acquisition channel', async t => {
+  for (const [page, category, fragment] of [
+    ['auto-electrical-repair-fort-myers', 'electrical', 'used-modules'],
+    ['transmission-repair-fort-myers', 'transmission', 'transmission-programming']
+  ]) {
+    const landing = load(t, page + '.html', '?utm_source=google&utm_medium=organic&utm_campaign=gbp');
+    const {d, w} = landing;
+    const original = '/request-a-repair?service=' + category;
+    for (const selector of ['.service-hero__actions', '.mobile-contact-bar', 'main .service-cta-box']) {
+      assert.ok(d.querySelector(selector + ' a[href="' + original + '"]'), selector);
+    }
+    const link = d.querySelector('main a[href="/request-a-repair?service=programming"]');
+    assert.ok(link, page);
+    const guide = '/repair-guide-ecu-tcm-programming';
+    assert.ok(link.closest('.service-panel').querySelector('a[href="' + guide + '#' + fragment + '"]'));
+    const guidePage = new JSDOM(read(guide.slice(1) + '.html'));
+    t.after(() => guidePage.window.close());
+    assert.ok(guidePage.window.document.getElementById(fragment));
+    link.addEventListener('click', e => e.preventDefault(), {once: true});
+    link.click();
+    const clicks = Array.from(w.dataLayer).filter(e => e[1] === 'request_form_click');
+    assert.equal(clicks.length, 1);
+    assert.equal(clicks[0][2].page_service, category);
+    assert.equal(clicks[0][2].page_path, '/' + page);
+    assert.equal(clicks[0][2].placement, 'page');
+    assert.ok(!w.dataLayer.some(e => e[1] === 'form_submit_success'));
+
+    const form = load(t, 'request-a-repair.html', link.search, {
+      session: {...w.sessionStorage}, referrer: w.location.href
+    });
+    assert.match(form.d.getElementById('request-service-label').textContent, /Module programming/);
+    form.d.getElementById('request-notes').value = 'EXAMPLE PART';
+    const {body} = await callback(form);
+    assert.equal(body.channel, 'gbp');
+    assert.equal(body.source, 'site_form_v1');
+    assert.equal(body.service, 'programming');
+    const saved = Array.from(form.w.dataLayer).filter(e => e[1] === 'form_submit_success');
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0][2].service, 'Module programming');
+    assert.doesNotMatch(JSON.stringify([w.dataLayer, form.w.dataLayer]), /EXAMPLE PART|fake-receipt/);
+  }
+});
