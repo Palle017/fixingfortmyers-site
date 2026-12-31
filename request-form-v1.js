@@ -440,11 +440,19 @@
     attempt = {fingerprint, key, slot: draft.slot, restored: true, data: {...data, submitted_at}};
     return true;
   };
-  const track = event => {
+  // Only fixed categories already accepted by site.js may reach analytics.
+  // The private request can contain a free-text service, so never pass it through.
+  const eventServices = new Map([
+    ['programming', 'Module programming'], ['brakes', 'Brakes'],
+    ['diagnostics', 'Diagnosis / not sure yet'], ['engine', 'Engine'],
+    ['transmission', 'Transmission'], ['diesel', 'Diesel'],
+    ['electrical', 'Electrical / no-start'], ['no-start', 'Electrical / no-start'],
+    ['walnut', 'Walnut blasting / carbon cleaning']
+  ]);
+  const track = (event, key = serviceField?.value) => {
     const params = {placement:'form'};
-    if (serviceField?.value === 'programming') params.service = 'Module programming';
-    if (serviceField?.value === 'brakes') params.service = 'Brakes';
-    if (serviceField?.value === 'diagnostics') params.service = 'Diagnosis / not sure yet';
+    const label = eventServices.get(key);
+    if (label) params.service = label;
     try { window.PT_TRACK?.(event, params); }
     catch (_) { /* Optional analytics must never block a request or its receipt. */ }
   };
@@ -516,11 +524,11 @@
   // Count each saved request once. A repeat means the intake already had this request, not
   // that anyone counted it, so wait briefly for another copy's notice and then count it.
   // Only a notice stops the count. Missing storage never does.
-  const countReceipt = (key, repeat) => {
+  const countReceipt = (key, repeat, service) => {
     const count = () => {
       if (isCounted(key)) return;
       noteCounted(key);
-      track('form_submit_success');
+      track('form_submit_success', service);
     };
     if (!repeat) { count(); return; }
     setTimeout(count, 2000);
@@ -599,7 +607,7 @@
       // The intake had this request before this page sent it: another copy or an earlier visit did.
       const repeat = (receipt.duplicate === true || response.status === 200) && !current.unconfirmed;
       confirm(current.data, receipt, repeat ? null : current.claim);
-      countReceipt(current.key, repeat);
+      countReceipt(current.key, repeat, current.data.service);
       attempt = null;
     } catch (_) {
       if (awaitingReceipt) {
