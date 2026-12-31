@@ -74,3 +74,44 @@ test('updated search descriptions match the page and omit location instructions'
     assert.ok(d.querySelector('.service-hero__actions a[href*="service="]'));
   }
 });
+
+test('misfire advice keeps testing, injector service and intake valve cleaning distinct', t => {
+  const guide = doc(t, 'repair-guide-diagnosis-before-parts');
+  const fuel = doc(t, 'fuel-system-repair-fort-myers');
+  const walnut = doc(t, 'walnut-blasting-fort-myers');
+  const cleaning = guide.querySelector('article section[aria-labelledby="cleaning"]');
+  assert.ok(cleaning.querySelector('#cleaning'));
+  assert.ok(cleaning.querySelector('a[href="/fuel-system-repair-fort-myers#injector-cleaning"]'));
+  const injector = fuel.getElementById('injector-cleaning');
+  assert.ok(injector.querySelector('a[href="/repair-guide-diagnosis-before-parts#cleaning"]'));
+  for (const block of [cleaning, injector]) {
+    assert.ok(block.querySelector('a[href="/walnut-blasting-fort-myers"]'));
+    assert.match(block.textContent, /intake valves?/i);
+  }
+  assert.ok(guide.querySelector('.guide-request a[href="/request-a-repair?service=diagnostics"]'));
+  assert.ok(injector.querySelector('a[href="/request-a-repair?service=injector"]'));
+  assert.ok(walnut.querySelector('.service-hero__actions a[href="/request-a-repair?service=walnut"]'));
+  assert.match(guide.querySelector('.guide-caution').textContent, /shut the engine off and arrange a tow/i);
+});
+
+test('engine estimate comparison distinguishes a written review from hands-on testing', t => {
+  const guide = doc(t, 'repair-guide-diagnosis-before-parts');
+  const engine = doc(t, 'engine-rebuild-vs-replacement-fort-myers');
+  const hash = '#compare-engine-estimates';
+  assert.ok(guide.querySelector('article a[href="/engine-rebuild-vs-replacement-fort-myers' + hash + '"]'));
+  assert.ok(engine.querySelector('.service-hero a[href="' + hash + '"]'));
+  const panel = engine.querySelector(hash).closest('.service-panel');
+  assert.ok(panel.querySelector('a[href="/#second-opinion"]'));
+  assert.match(panel.textContent, /written estimate for free.*Hands-on testing and teardown are separate/s);
+  assert.match(panel.textContent, /warranty/i);
+  assert.ok(engine.querySelector('.service-cta-box a[href="/request-a-repair?service=engine"]'));
+  const description = engine.querySelector('meta[name="description"]').content;
+  assert.ok(description.length <= 160);
+  for (const node of engine.querySelectorAll('meta[property="og:description"], meta[name="twitter:description"]')) {
+    assert.equal(node.content, description);
+  }
+  const graph = JSON.parse(engine.querySelector('script[type="application/ld+json"]').textContent)['@graph'];
+  for (const type of ['Service', 'WebPage']) {
+    assert.equal(graph.find(item => item['@type'] === type).description, description);
+  }
+});
