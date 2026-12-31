@@ -464,7 +464,8 @@
     ['diagnostics', 'Diagnosis / not sure yet'], ['engine', 'Engine'],
     ['transmission', 'Transmission'], ['diesel', 'Diesel'],
     ['electrical', 'Electrical / no-start'], ['no-start', 'Electrical / no-start'],
-    ['walnut', 'Walnut blasting / carbon cleaning']
+    ['walnut', 'Walnut blasting / carbon cleaning'],
+    ['injector', 'Injector cleaning']
   ]);
   const track = (event, key = serviceField?.value) => {
     const params = {placement:'form'};
