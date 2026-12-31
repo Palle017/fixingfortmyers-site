@@ -350,6 +350,19 @@ test('two confirmed replays count once and each waits for its own response', asy
   assert.equal(shared.size, 0, 'nothing stays on the device after a receipt');
 });
 
+test('delayed success uses the submitted category even if the field changes before counting', async t => {
+  const x = visit(t, {search:'?service=engine', handler: () => reply({...receipt, duplicate:true})});
+  const events = [], release = holdCount(x);
+  x.w.PT_TRACK = (event, params) => { if (event === 'form_submit_success') events.push(params.service); };
+  x.fill(); x.send(); await settle();
+  assert.equal(received(x), true);
+  assert.deepEqual(events, []);
+  x.field('service').value = 'brakes';
+  assert.equal(release(), 1);
+  x.w.dispatchEvent(new x.w.Event('pagehide'));
+  assert.deepEqual(events, ['Engine']);
+});
+
 test('a repeated receipt is still counted when no other copy says it was, even if the page closes first', async t => {
   // The copy that first sent this request is gone, so no one else can count it.
   const server = intake({loseFirstReply: true});
