@@ -390,3 +390,23 @@ test('phone, text and parts clicks are activity only; a parts receipt requires a
   assert.equal(x.events('form_submit_success').length, 0);
   assert.doesNotMatch(JSON.stringify([x.metrics, x.w.dataLayer, saved]), /Fixture|2025550100|Test sedan/);
 });
+
+test('Ask Bay One lets a visitor request a confirmed callback directly into /hooks/lead/webform even when chat intake is disabled', async t => {
+  const ctx = page(t, 'index.html');
+  const { $, enter, send, leads } = ctx;
+  $('.b1-launcher').click();
+  const btn = $('.b1-send-now');
+  assert.equal(btn.hidden, false);
+  assert.match(btn.textContent, /Request a callback from Tony/i);
+  btn.click();
+  assert.match($('.b1-lead-note').textContent, /Tony confirms every appointment/i);
+  for (const [name, value] of Object.entries({
+    name: 'Fixture', phone: '2025550100', vehicle: '2018 Test Truck',
+    city: 'Fort Myers', details: 'Check engine light and rough idle.',
+  })) enter('.b1-lead [name=' + name + ']', value);
+  await send('.b1-lead');
+  assert.equal(leads.length, 1);
+  assert.match(leads[0].url, /\/hooks\/lead\/webform$/);
+  assert.equal(leads[0].body.source, 'ai');
+  assert.equal(leads[0].body.details, 'Check engine light and rough idle.');
+});

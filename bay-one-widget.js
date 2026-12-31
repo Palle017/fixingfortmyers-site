@@ -96,7 +96,7 @@
         <div class="b1-disclaimer">Ask questions and discuss repair costs naturally. Any price range is preliminary, not a written repair estimate or repair authorization.<br><strong>Privacy:</strong> Do not enter names, phone numbers, email addresses, VINs, license plates or street addresses in chat. Chat alone does not submit a repair request. <a href="/privacy-policy">Chat privacy</a>.</div>
         <div class="b1-messages" role="log" aria-label="Conversation with Bay One" aria-live="polite" aria-relevant="additions text"></div>
         <form class="b1-composer">
-          <button class="b1-send-now" type="button" hidden>Review and send to the shop</button>
+          <button class="b1-send-now" type="button"${leadBase ? '' : ' hidden'}>Request a callback from Tony</button>
           <label class="b1-field-label" for="b1-message">What do you need help with?</label>
           <div class="b1-input-row"><textarea id="b1-message" rows="2" maxlength="1600" placeholder="Describe a repair, ask a question, or ask what it might cost…" required></textarea><button class="b1-send" type="submit" aria-label="Send message to Bay One"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 12 7-7 7 7M12 5v14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
           <div class="b1-status" role="status" aria-live="polite"></div>
@@ -348,7 +348,7 @@
     const leadForm = document.createElement('form'); leadForm.className = 'b1-lead'; leadForm.noValidate = false;
     leadForm.innerHTML = `
       <p class="b1-lead-title">Review and send to the shop</p>
-      <p class="b1-lead-note">Check and edit these details. Nothing is sent to the shop until you choose Send to the shop.</p>
+      <p class="b1-lead-note">Check and edit these details. Nothing is sent until you choose Send to the shop. Tony confirms every appointment and price by phone.</p>
       <label>Vehicle <small>(year, make, model, if known)</small><input name="vehicle" maxlength="160" placeholder="e.g. 2018 Ford F-150"></label>
       <label>Repair details<textarea name="details" rows="5" maxlength="6000" required></textarea></label>
       <label>First name<input name="name" autocomplete="given-name" maxlength="100" required></label>
