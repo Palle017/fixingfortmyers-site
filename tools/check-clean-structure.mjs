@@ -36,7 +36,8 @@ export function checkCleanPage(name,html){
       const requestLabel=name==='oil-change-fort-myers.html'?'Request the labor discount and oil quote':
         name==='module-programming-fort-myers.html'?'Check my module':
         name==='brake-repair-fort-myers.html'?'Request a brake estimate':
-        name==='auto-diagnostics-fort-myers.html'?'Request a diagnosis':'Request Repair';
+        name==='walnut-blasting-fort-myers.html'?'Request walnut blasting':
+        ['auto-diagnostics-fort-myers.html','check-engine-light-diagnosis-fort-myers.html'].includes(name)?'Request a diagnosis':'Request Repair';
       assert.equal(text(actions[0]),requestLabel,`${name}: service request is the first action`);
       assert.match(text(actions[1]),/^Call(?: [\u2014-] AI intake| \(239\) 397-2048| (?:the shop|Tony) \(239\) 397-2048)?$/,`${name}: clear alternative call label`);
       assert.equal(actions[1].getAttribute('href'),'tel:+12393972048',`${name}: published call number`);
