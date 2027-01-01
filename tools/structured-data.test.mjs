@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { JSDOM } from 'jsdom';
 import { assertNoPrivateAddress } from './private-address.mjs';
 
 const root = new URL('../', import.meta.url);
@@ -95,6 +96,26 @@ test('repair contact and website publisher match the public business identity an
     }
   }
   assert.equal(seenContacts.size, 1, 'all business nodes identify the same public repair contact');
+});
+
+test('sitemap dates cover the most recent article revisions', () => {
+  const xml = new JSDOM(read('sitemap.xml'), { contentType: 'text/xml' });
+  const stale = [];
+  for (const entry of xml.window.document.querySelectorAll('urlset > url')) {
+    const url = entry.querySelector('loc').textContent.trim();
+    const lastmod = entry.querySelector('lastmod').textContent.trim();
+    assert.match(lastmod, /^\d{4}-\d{2}-\d{2}$/, url);
+    assert.equal(new Date(lastmod).toISOString().slice(0, 10), lastmod, url);
+    for (const item of ld(read(fileFor(url)))) {
+      if (!['Article', 'BlogPosting'].includes(item['@type'])) continue;
+      const modified = item.dateModified?.slice(0, 10);
+      assert.match(modified, /^\d{4}-\d{2}-\d{2}$/, url);
+      assert.equal(new Date(modified).toISOString().slice(0, 10), modified, url);
+      if (lastmod < modified) stale.push({ url, lastmod, modified });
+    }
+  }
+  xml.window.close();
+  assert.deepEqual(stale, [], 'lastmod predates the published article revision');
 });
 
 test('repair guides carry the article fields search engines read', () => {
