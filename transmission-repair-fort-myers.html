@@ -283,7 +283,7 @@
 <style id="service-ad-styles">
 .service-ad{padding:clamp(24px,5vw,56px) 0}.service-ad__card{overflow:hidden;border:1px solid #23c6d0;border-radius:18px;background:#10232a;color:#f5f9fa}.service-ad__image{display:block;width:100%;height:auto}.service-ad__copy{padding:clamp(20px,4vw,36px)}.service-ad h2{color:#fff;font-size:clamp(26px,3.6vw,42px);line-height:1.15;margin:0 0 16px}.service-ad p{line-height:1.65;margin:12px 0}.service-ad__actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:22px}.service-ad__actions .btn{white-space:normal;text-align:center}.service-ad__note{font-size:14px;color:#c9dce0}
 </style>
-<link rel="stylesheet" href="/layout-navigation.css?v=20261106-bayone-public">
+<link rel="stylesheet" href="/layout-navigation.css?v=20261225-order-parts">
 </head>
 <body>
 
@@ -345,7 +345,7 @@
               <li><a href="/race-car-modifications-fort-myers">Race car modifications</a></li>
             </ul></div>
           </div>
-          <div class="pt-layout-menu-footer"><a href="/parts">Request a parts quote <span aria-hidden="true">↗</span></a><a href="/oil-change-fort-myers#oil-prepay-offer">LIQUI MOLY oil offer <span aria-hidden="true">↗</span></a><a href="/walnut-blasting-fort-myers#walnut10">Walnut blasting offer <span aria-hidden="true">↗</span></a></div>
+          <div class="pt-layout-menu-footer"><a href="/parts">Order Parts <span aria-hidden="true">↗</span></a><a href="/oil-change-fort-myers#oil-prepay-offer">LIQUI MOLY oil offer <span aria-hidden="true">↗</span></a><a href="/walnut-blasting-fort-myers#walnut10">Walnut blasting offer <span aria-hidden="true">↗</span></a></div>
         </div>
       </details>
       <details class="pt-layout-group">
@@ -378,10 +378,11 @@
           <li><a href="tel:+12393972048">Call (239) 397-2048</a></li>
           <li><a href="sms:+12393972048?&body=Hi%20Tony%2C%20I%27d%20like%20help%20with%20my%20vehicle%3A%20">Text Tony</a></li>
           <li><a href="mailto:fixingfortmyers@gmail.com">Email the shop</a></li>
-          <li><a href="/parts">Request a parts quote</a></li>
+          <li><a href="/parts">Order Parts</a></li>
           <li><a href="/#areas">Service area &amp; appointment details</a></li>
         </ul><p class="pt-layout-contact-note">Tony confirms every appointment by phone.</p></div>
       </details>
+      <a class="pt-layout-parts" href="/parts">Order Parts</a>
       <a class="pt-layout-request" href="/request-a-repair?service=transmission">Request a repair</a>
     </nav>
   </div>
@@ -432,7 +433,7 @@
       <div class="container">
         <p class="section-label reveal">What To Watch For</p>
         <h2 class="section-title reveal reveal-delay-1">Tell us what happens between gears</h2>
-        <p class="section-sub">Read our <a href="/transmission-slipping-fort-myers">transmission slipping and hard-shift information</a> for the details to report before diagnosis.</p>
+        <p class="section-sub" style="margin-bottom:1rem;">Is it <a href="/transmission-slipping-fort-myers" style="text-decoration:underline;text-underline-offset:3px;">slipping or shifting hard</a>? Tell Tony which gear, whether the vehicle is cold or warm and when it started. If the problem began <a href="#after-replacement" style="text-decoration:underline;text-underline-offset:3px;">after a transmission or valve body replacement</a>, mention what changed.</p>
         <div class="service-grid" style="margin-top: 2rem;">
           <div class="service-panel reveal reveal-delay-1">
             <h3>Common Symptoms</h3>
@@ -474,13 +475,13 @@
             </ol>
           </div>
           <div class="service-panel reveal reveal-delay-2">
-            <h3>What You Can Expect</h3>
+            <h3>Comparing transmission estimates?</h3>
             <ul class="service-list">
-              <li>Findings explained before a major transmission decision</li>
-<li>Repair, rebuild or replacement options discussed as the findings allow</li>
-<li>Testing before any rebuild or replacement quote</li>
-<li>Vehicle details, prior repairs and any current estimate reviewed with the shop</li>
-            </ul><p>A replacement transmission or controller may need software work and a prescribed learning procedure. Read our <a href="/repair-guide-ecu-tcm-programming#transmission-programming">transmission programming and relearn guide</a> before arranging the work.</p>
+              <li>What test points to a problem inside the transmission? Could a smaller repair address it?</li>
+              <li>Does the rebuild or replacement price include removal, installation, fluid and any required programming?</li>
+              <li>If the unit fails under warranty, who pays for the labor to take it out again?</li>
+            </ul>
+            <p class="section-sub" style="margin-bottom:1rem;">Bring the written estimate for a <a href="/#second-opinion" style="text-decoration:underline;text-underline-offset:3px;">free second opinion</a>. Tony confirms the cost of any hands-on testing with you first.</p>
           </div>
         </div>
       </div>
@@ -490,9 +491,12 @@
       <div class="container">
         <div class="service-grid">
           <div class="service-panel reveal">
-            <p class="section-label">Worth Knowing</p>
-            <h2 class="section-title" style="font-size: var(--text-2xl);">What Matters Most</h2>
-            <div class="service-quote">Before you call, note whether the problem happens cold, after warming up, in a particular gear or while slowing down. Include the mileage and any recent fluid service or repair. A short description of when it happens is more useful than guessing which part failed.</div>
+            <p class="section-label">After a repair</p>
+            <h2 class="section-title" id="after-replacement" style="font-size: var(--text-2xl);">Does the new part need programming?</h2>
+            <p class="section-sub" style="margin-bottom:1rem;">A replacement transmission, valve body or transmission control module (TCM) may need a vehicle-specific setup. <a href="/repair-guide-ecu-tcm-programming#transmission-programming" style="text-decoration:underline;text-underline-offset:3px;">Programming</a> writes software to the controller. A relearn helps it adapt to the hardware. A hard shift alone can’t tell you which step applies.</p>
+            <p class="section-sub" style="margin-bottom:1rem;">If the invoice calls for TCM setup, tell Tony which part was installed, whether it was new or used and what the installer already did. Unsure what changed? Request shift diagnosis and describe the problem before and after the repair.</p>
+            <a class="btn btn--outline" href="/request-a-repair?service=programming">Ask about TCM setup</a>
+            <p style="margin-top:1rem"><a href="/repair-guide-lifetime-transmission-fluid" style="color:inherit;text-decoration:underline;text-underline-offset:.2em">Does lifetime transmission fluid last forever?</a></p>
           </div>
           <div class="service-panel reveal reveal-delay-1">
             <p class="section-label">Next Step</p>
@@ -525,7 +529,7 @@
                   <div class="contact-detail__value">Shop repairs in Bayshore Ranch (North Fort Myers area), mobile repairs from an equipped service van, and pickup. Requests 24/7; Tony confirms every appointment.</div>
                 </div>
               </div>
-              <a href="/request-a-repair?service=transmission" class="btn btn--primary">Request Repair</a>
+              <a href="/request-a-repair?service=transmission" class="btn btn--primary">Request shift diagnosis</a>
             </div>
           </div>
         </div>
@@ -623,6 +627,7 @@
         <div>
           <div class="footer__col-title">Company</div>
           <ul class="footer__links" role="list">
+            <li><a href="/parts">Order Parts</a></li>
             <li><a href="/fort-myers-mechanic">Meet your mechanic</a></li>
             <li><a href="/about-perfect-timing">About the Shop</a></li>
             <li><a href="/workshop">The Workshop</a></li>

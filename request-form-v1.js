@@ -35,7 +35,7 @@
     const trimmed = String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().replace(/\s+/g, ' ').slice(0, 80);
     if (!trimmed) return '';
     const key = trimmed.toLowerCase();
-    if (Object.hasOwn(serviceLabels, key)) return key;
+    if (Object.prototype.hasOwnProperty.call(serviceLabels, key)) return key;
     return /^[A-Za-z0-9][A-Za-z0-9 .,&/+'-]*$/.test(trimmed) ? trimmed : '';
   };
   const serviceField = $('request-service');
@@ -48,7 +48,7 @@
   const defaultCopy = [summary, notesLabel, notesHelp].map(node => node?.textContent);
   const renderService = () => {
     const key = serviceField?.value;
-    const label = Object.hasOwn(serviceLabels, key) ? serviceLabels[key] : '';
+    const label = Object.prototype.hasOwnProperty.call(serviceLabels, key) ? serviceLabels[key] : '';
     if (serviceLabel) {
       serviceLabel.textContent = label ? 'Service · ' + label : '';
       serviceLabel.hidden = !label;
@@ -71,9 +71,20 @@
     if (notesHelp) notesHelp.textContent = copy[2];
   };
   serviceField?.addEventListener('pt:service', renderService);
+  const notes = $('request-notes');
   const notesValue = () => {
-    const text = String($('request-notes')?.value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, 2000);
+    const text = String(notes?.value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();
     return text || null;
+  };
+  // Scripted prefills and restored drafts can exceed the textarea's maxlength.
+  // Keep the whole draft editable and never send a silently shortened request.
+  const validateNotes = () => {
+    if (!notes) return true;
+    const tooLong = notes.value.length > 2000;
+    notes.setCustomValidity(tooLong ? 'Your notes are preserved. Please shorten them to 2,000 characters or fewer before sending.' : '');
+    if (tooLong) notes.setAttribute('aria-invalid', 'true');
+    else notes.removeAttribute('aria-invalid');
+    return !tooLong;
   };
   // Keep native constraints for no-JS users; JS adds all three inline errors at once.
   form.noValidate = true;
@@ -127,24 +138,129 @@
   // an earlier unconfirmed send exactly and can reuse its retry key.
   const draftFields = {name: 'request-name', phone: 'request-phone', vehicle: 'request-vehicle', notes: 'request-notes', vin: 'request-vin'};
   const draftStore = () => { try { return window.localStorage; } catch (_) { return null; } };
-  const removeDraft = () => { try { draftStore()?.removeItem(draftKey); } catch (_) { /* Drafts are optional. */ } };
-  const readDraft = () => {
-    const store = draftStore();
-    if (!store) return null;
-    let raw = null;
-    try { raw = store.getItem(draftKey); } catch (_) { return null; }
-    if (!raw) return null;
+  // A draft is editable until it is sent. A pending send is a snapshot shared
+  // by all its copies until that key is acknowledged, cleared or expires.
+  // A tab can inherit another tab's sessionStorage. The random pointer locates
+  // a record on reload but never gives a tab permission to overwrite a send.
+  const retryPrefix = draftKey + ':retry:';
+  const validSlot = slot => typeof slot === 'string' && /^[0-9a-f-]{36}$/i.test(slot);
+  const tabSlot = () => { try { return window.sessionStorage.getItem(retryPrefix); } catch (_) { return null; } };
+  const pointTo = slot => {
     try {
-      const draft = JSON.parse(raw);
-      if (!draft || typeof draft !== 'object' || !Number.isFinite(draft.savedAt) ||
-          Date.now() - draft.savedAt > draftMaxAge || !draft.fields || typeof draft.fields !== 'object') {
-        removeDraft();
-        return null;
-      }
-      return draft;
-    } catch (_) { removeDraft(); return null; }
+      if (slot) window.sessionStorage.setItem(retryPrefix, slot);
+      else window.sessionStorage.removeItem(retryPrefix);
+      return true;
+    } catch (_) { return false; }
   };
-  let draftNote = null, savedAttempt = null, draftDone = false;
+  const retrySlots = () => {
+    try {
+      const store = draftStore();
+      return Array.from({length: store.length}, (_, i) => store.key(i)).filter(name => name?.startsWith(retryPrefix));
+    } catch (_) { return []; }
+  };
+  const readDraft = (name = draftKey) => {
+    const store = draftStore();
+    let raw;
+    try {
+      raw = store?.getItem(name);
+      if (!raw) return null;
+      const draft = JSON.parse(raw);
+      if (Number.isFinite(draft?.savedAt) && Math.abs(Date.now() - draft.savedAt) <= draftMaxAge &&
+          draft.fields && typeof draft.fields === 'object') return draft;
+    } catch (_) { /* Ignore malformed or inaccessible storage. */ }
+    try { if (raw && store.getItem(name) === raw) store.removeItem(name); } catch (_) { /* Optional storage. */ }
+    return null;
+  };
+  const identity = draft => (draft?.next ?? draft?.attempt)?.key;
+  const pending = draft => draft?.attempt && !draft.next;
+  const pointer = draft => draft?.next?.slot ?? draft?.slot;
+  const linkedDraft = key => {
+    const slot = tabSlot();
+    if (!key || !validSlot(slot)) return null;
+    const draft = readDraft(retryPrefix + slot);
+    return identity(draft) === key && draft.slot === slot ? draft : null;
+  };
+  const pendingFor = key => {
+    for (const name of [draftKey, ...retrySlots()]) {
+      const draft = readDraft(name);
+      if (pending(draft) && draft.attempt.key === key) return draft;
+    }
+    return null;
+  };
+  const forget = (key, names = [draftKey, ...retrySlots()]) => {
+    if (!key) return;
+    if (attempt?.key === key && attempt.slot === tabSlot()) pointTo(null);
+    const store = draftStore();
+    for (const name of names) {
+      try {
+        const raw = store.getItem(name), saved = JSON.parse(raw);
+        if (identity(saved) !== key && saved?.attempt?.key !== key) continue;
+        if (store.getItem(name) !== raw) continue;
+        if (pointer(saved) === tabSlot() && identity(saved) === key) pointTo(null);
+        if (identity(saved) === key) store.removeItem(name);
+        else {
+          // Older copies could nest an unrelated attempt in an edited draft.
+          saved.attempt = null;
+          delete saved.slot;
+          store.setItem(name, JSON.stringify(saved));
+        }
+      } catch (_) { /* Storage failure must not hide an acknowledged receipt. */ }
+    }
+  };
+  let draftNote = null, draftDone = false;
+  // The retry key is made with the saved details, not when Send is pressed. Every tab
+  // that opens this draft then has the same key, so the intake keeps one request even
+  // if the tabs cannot see each other. A new draft or changed details get a new key.
+  // Refresh only the time for an idle draft. Two copies must never invent two keys.
+  const timeWindow = 30 * 60 * 1000;
+  let reserved = null;
+  const isFor = (record, fingerprint) => record?.fingerprint === fingerprint && typeof record.submitted_at === 'string' &&
+    typeof record.key === 'string' && /^[A-Za-z0-9-]{1,128}$/.test(record.key);
+  // A reservation must have been valid when saved, even if the visitor returned
+  // much later. Discard malformed timestamps or inconsistent device clocks.
+  const savedReservation = (draft, fingerprint) => isFor(draft?.next, fingerprint) &&
+    Math.abs(draft.savedAt - Date.parse(draft.next.submitted_at)) < timeWindow;
+  const reserve = (fingerprint, now = Date.now()) => {
+    if (!isFor(reserved, fingerprint)) {
+      // Bind even silent copies before the first send. Keep the retry key out of the pointer.
+      reserved = {fingerprint, key: newRequestKey(), slot: newRequestKey(), submitted_at: new Date(now).toISOString()};
+    } else {
+      // Use the same half-hour boundary in every copy, even without storage events.
+      // A sent attempt always keeps its exact timestamp because intake compares it.
+      const start = Date.parse(reserved.submitted_at);
+      const windows = Math.floor((now - start) / timeWindow);
+      if (windows) reserved = {...reserved, submitted_at: new Date(start + windows * timeWindow).toISOString()};
+    }
+    return reserved;
+  };
+  // The tab that counts a receipt tells other open copies, so none counts it again. The
+  // notice is only a short one-way mark of the key, with no details, key or receipt, and
+  // it is removed at once: nothing stays on the device after a receipt.
+  const receivedKey = 'pt-repair-received';
+  const counted = new Set();
+  const markOf = key => {
+    let hash = 2166136261;
+    for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 16777619) >>> 0;
+    return hash.toString(36);
+  };
+  const isCounted = key => counted.has(markOf(key));
+  const noteCounted = key => {
+    counted.add(markOf(key));
+    try { draftStore().setItem(receivedKey, markOf(key)); draftStore().removeItem(receivedKey); }
+    catch (_) { /* Without storage there is no shared copy to tell. */ }
+  };
+  window.addEventListener('storage', event => {
+    if (event.key === receivedKey && event.newValue) counted.add(event.newValue);
+    // Remember a matching send before its receipt clears storage. Never send or
+    // display a receipt on the strength of a notification from a different tab.
+    if ((event.key === draftKey || event.key?.startsWith(retryPrefix)) &&
+        event.newValue && reserved && !attempt && !inFlight && !draftDone) {
+      try {
+        const saved = JSON.parse(event.newValue);
+        if (identity(saved) === reserved.key) resume(saved);
+      } catch (_) { /* Ignore malformed storage notices. */ }
+    }
+  });
   const draftText = value => typeof value === 'string' ? value : '';
   const collectDraft = () => {
     const fields = {};
@@ -154,22 +270,71 @@
     fields.callback_at = String($('request-callback-at')?.value ?? '');
     return fields;
   };
-  const writeDraft = () => {
-    const store = draftStore();
-    if (!store) return;
-    const fields = collectDraft();
-    const typed = ['name', 'phone', 'vehicle', 'notes', 'vin'].some(name => fields[name].trim());
-    if (!typed) { removeDraft(); return; }
-    try { store.setItem(draftKey, JSON.stringify({v: 1, savedAt: Date.now(), fields, attempt: savedAttempt})); }
-    catch (_) { /* A full or blocked store just means no draft is kept. */ }
+  // A separate record must be reachable after reload. If storage is unavailable,
+  // leave existing records alone and let the visitor send from memory.
+  const writeDraft = (draft, slot, separate) => {
+    const before = tabSlot(), linked = pointTo(slot);
+    if (separate && !linked) return false;
+    if (linked && (separate || pending(draft))) draft.slot = slot;
+    try {
+      draftStore().setItem(separate ? retryPrefix + slot : draftKey, JSON.stringify(draft));
+      return true;
+    } catch (_) { pointTo(before); return false; }
   };
   const saveDraft = () => {
     if (draftDone || form.hidden || inFlight) return;
-    writeDraft();
+    const fields = collectDraft(), prior = reserved;
+    const typed = ['name', 'phone', 'vehicle', 'notes', 'vin'].some(name => fields[name].trim());
+    if (!typed) {
+      forget(prior?.key);
+      attempt = reserved = null;
+      return;
+    }
+    const fingerprint = JSON.stringify(payload());
+    // A blur, pagehide or equivalent edit must not reclaim another tab's slot.
+    if (prior?.fingerprint === fingerprint) return;
+    attempt = null;
+    submit.textContent = 'Send request';
+    const savedAt = Date.now(), next = reserve(fingerprint, savedAt);
+    const saved = readDraft(), previous = linkedDraft(prior?.key);
+    const updated = {v: 1, savedAt, fields, attempt: null, next};
+    // Leave an unrelated draft or a pending send without a usable pointer
+    // in place. An edit of a displaced request starts a separate draft too.
+    if (previous || (saved && prior && identity(saved) !== prior.key) ||
+        (pending(saved) && !validSlot(saved.slot))) {
+      if (writeDraft(updated, next.slot, true) && previous?.next) {
+        const name = retryPrefix + previous.slot;
+        if (readDraft(name)?.next?.key === prior.key) forget(prior.key, [name]);
+      }
+      return;
+    }
+    if (pending(saved)) {
+      // Preserve the entire original snapshot before moving on, even if the
+      // editor shares its pointer. Never refresh the original expiry.
+      try { draftStore().setItem(retryPrefix + saved.slot, JSON.stringify(saved)); }
+      catch (_) { return; }
+    }
+    writeDraft(updated, next.slot, false);
   };
-  // Called when a send starts, before the controls are frozen, so a reload or crash
-  // mid-send keeps the details and the retry key.
-  const saveDraftBeforeSend = () => { if (!draftDone) writeDraft(); };
+  const saveDraftBeforeSend = () => {
+    if (isCounted(attempt.key)) return;
+    const {fingerprint, key, data: {submitted_at}} = attempt;
+    const saved = readDraft(), same = identity(saved) === key;
+    const existing = same ? saved : linkedDraft(key) || pendingFor(key);
+    if (pending(existing)) {
+      if (validSlot(existing.slot)) pointTo(existing.slot);
+      attempt.slot = existing.slot;
+      return;
+    }
+    // Only an unsent draft with this identity may become a pending send.
+    const slot = validSlot(reserved.slot) ? reserved.slot : newRequestKey();
+    const draft = {v: 1, savedAt: Date.now(), fields: collectDraft(),
+      attempt: {fingerprint, key, submitted_at}, next: null};
+    if (writeDraft(draft, slot, !same)) {
+      attempt.slot = slot;
+      attempt.provisional = !existing;
+    }
+  };
   const hideDraftNote = () => { if (draftNote) draftNote.hidden = true; };
   const showDraftNote = () => {
     if (!draftNote) {
@@ -193,10 +358,10 @@
         if (at) at.value = '';
         const time = $('request-callback-time');
         if (time) time.hidden = true;
-        savedAttempt = null;
-        attempt = null;
-        removeDraft();
+        forget(reserved?.key);
+        attempt = reserved = null;
         hideDraftNote();
+        clearStatus();
         submit.textContent = 'Send request';
         $('request-name')?.focus();
       });
@@ -207,7 +372,15 @@
     draftNote.hidden = false;
   };
   const restoreDraft = () => {
-    const draft = readDraft();
+    const slot = tabSlot();
+    let draft = readDraft();
+    for (const name of retrySlots()) {
+      const retry = readDraft(name); // Also expire abandoned retries after seven days.
+      if (slot && name === retryPrefix + slot && retry?.slot === slot) draft = retry;
+    }
+    const target = pointer(draft);
+    if (validSlot(target)) pointTo(target);
+    else if (slot) pointTo(null);
     if (!draft) return;
     const fields = draft.fields;
     let restored = false;
@@ -239,13 +412,13 @@
     }
     // Reuse the idempotency key of an earlier, unconfirmed send of the same details,
     // so resubmitting a restored draft is a retry and the intake does not save it twice.
-    const prior = draft.attempt;
-    if (prior && typeof prior.fingerprint === 'string' && typeof prior.key === 'string' &&
-        /^[A-Za-z0-9-]{1,128}$/.test(prior.key) && typeof prior.submitted_at === 'string' &&
-        prior.fingerprint === JSON.stringify(payload())) {
-      savedAttempt = {fingerprint: prior.fingerprint, key: prior.key, submitted_at: prior.submitted_at};
-      attempt = {fingerprint: prior.fingerprint, key: prior.key, restored:true, data: {...payload(), submitted_at: prior.submitted_at}};
-      submit.textContent = 'Retry request';
+    if (resume(draft)) submit.textContent = 'Retry request';
+    else if (savedReservation(draft, JSON.stringify(payload()))) reserved = draft.next;
+    else {
+      // A service link or browser prefill can change the restored details.
+      // Fork from the displayed record without replacing a different draft.
+      if (identity(draft)) reserved = {key: identity(draft)};
+      saveDraft();
     }
     if (restored) showDraftNote();
   };
@@ -268,11 +441,36 @@
       source: 'site_form_v1'
     };
   };
-  const track = event => {
+  // Continue an unconfirmed send of exactly these details. A retry still needs its own
+  // reply from the intake before this tab shows a receipt.
+  const resume = draft => {
+    const prior = draft?.attempt, data = payload(), fingerprint = JSON.stringify(data);
+    if (draft?.next || !isFor(prior, fingerprint) || (reserved && reserved.key !== prior.key)) return false;
+    const {key, submitted_at} = prior;
+    reserved = {fingerprint, key, submitted_at, slot: draft.slot};
+    if (validSlot(draft.slot)) pointTo(draft.slot);
+    attempt = {fingerprint, key, slot: draft.slot, restored: true, data: {...data, submitted_at}};
+    return true;
+  };
+  // A handoff is not a manual edit. Replacing a pending snapshot here would
+  // turn Retry into a second request before the first one has a receipt.
+  form.addEventListener('pt:before-repair-prefill', event => {
+    if (inFlight || attempt?.unconfirmed || attempt?.restored) event.preventDefault();
+  });
+  // Only fixed categories already accepted by site.js may reach analytics.
+  // The private request can contain a free-text service, so never pass it through.
+  const eventServices = new Map([
+    ['programming', 'Module programming'], ['brakes', 'Brakes'],
+    ['diagnostics', 'Diagnosis / not sure yet'], ['engine', 'Engine'],
+    ['transmission', 'Transmission'], ['diesel', 'Diesel'],
+    ['electrical', 'Electrical / no-start'], ['no-start', 'Electrical / no-start'],
+    ['walnut', 'Walnut blasting / carbon cleaning'],
+    ['injector', 'Injector cleaning']
+  ]);
+  const track = (event, key = serviceField?.value) => {
     const params = {placement:'form'};
-    if (serviceField?.value === 'programming') params.service = 'Module programming';
-    if (serviceField?.value === 'brakes') params.service = 'Brakes';
-    if (serviceField?.value === 'diagnostics') params.service = 'Diagnosis / not sure yet';
+    const label = eventServices.get(key);
+    if (label) params.service = label;
     try { window.PT_TRACK?.(event, params); }
     catch (_) { /* Optional analytics must never block a request or its receipt. */ }
   };
@@ -287,7 +485,7 @@
   window.addEventListener('pagehide', saveDraft);
 
   const clearStatus = () => {
-    if (!inFlight) status.textContent = '';
+    if (!inFlight) status.textContent = validateNotes() ? '' : notes.validationMessage;
   };
   form.addEventListener('input', clearStatus);
   form.addEventListener('change', clearStatus);
@@ -324,8 +522,9 @@
       }
     }
     draftDone = true;
-    savedAttempt = null;
-    removeDraft();
+    forget(attempt.key);
+    // Browsers can refill a form after Back. Leave nothing there to send a second time.
+    for (const id of Object.values(draftFields)) if ($(id)) $(id).value = '';
     hideDraftNote();
     form.hidden = true;
     $('request-heading').hidden = true;
@@ -339,19 +538,43 @@
       opener.textContent = 'Start another repair request';
     }
     heading.focus();
-    track('form_submit_success');
+  };
+  // Count each saved request once. A repeat means the intake already had this request, not
+  // that anyone counted it, so wait briefly for another copy's notice and then count it.
+  // Only a notice stops the count. Missing storage never does.
+  const countReceipt = (key, repeat, service) => {
+    const count = () => {
+      if (isCounted(key)) return;
+      noteCounted(key);
+      track('form_submit_success', service);
+    };
+    if (!repeat) { count(); return; }
+    setTimeout(count, 2000);
+    window.addEventListener('pagehide', count, {once: true});
   };
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (inFlight || form.hidden) return;
     const invalid = Object.keys(rules).filter(id => !validate(id));
     if (invalid.length) { $(invalid[0]).focus(); track('form_validation_error'); return; }
+    if (!validateNotes()) {
+      const options = $('request-options');
+      if (options) options.open = true;
+      status.textContent = notes.validationMessage;
+      notes.focus();
+      track('form_validation_error');
+      return;
+    }
     const data = payload(), fingerprint = JSON.stringify(data);
-    if (!attempt || attempt.fingerprint !== fingerprint) attempt = {
-      fingerprint, data: {...data, submitted_at: new Date().toISOString()},
-      key: newRequestKey(), prepareClaim: true
-    };
-    savedAttempt = {fingerprint, key: attempt.key, submitted_at: attempt.data.submitted_at};
+    if (attempt?.fingerprint !== fingerprint) {
+      // Only restoration can adopt a saved identity. Once bound, use that key
+      // even if another request with identical fields now occupies the draft.
+      if (!isFor(reserved, fingerprint) && (identity(readDraft()) === reserved?.key || linkedDraft(reserved?.key))) saveDraft();
+      if (!isFor(reserved, fingerprint) || !resume(pendingFor(reserved.key))) {
+        const {key, submitted_at} = reserve(fingerprint);
+        attempt = {fingerprint, key, data: {...data, submitted_at}, prepareClaim: true};
+      }
+    }
     saveDraftBeforeSend();
     const current = attempt;
     if (!current.attributed) {
@@ -381,6 +604,7 @@
     status.textContent = 'Sending your request. Keep this page open.';
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
+    let awaitingReceipt = false, conflict = false;
     try {
       // Do not re-key a failed or restored draft, or put the proof in the draft.
       if (current.prepareClaim && window.PT_GARAGE) {
@@ -390,19 +614,36 @@
           current.data.garageClaimHash = current.claim.hash;
         } catch { /* Unsupported Web Crypto still allows ordinary guest intake. */ }
       }
+      const body = JSON.stringify(current.data);
       track('form_submit_attempt');
+      awaitingReceipt = true;
+      form.dispatchEvent(new Event('pt:submit-attempted'));
       const response = await fetch(endpoint, {
         method:'POST', headers:{'Content-Type':'application/json', 'Idempotency-Key':current.key},
-        body:JSON.stringify(current.data), credentials:'omit', referrerPolicy:'no-referrer', signal:controller.signal
+        body, credentials:'omit', referrerPolicy:'no-referrer', signal:controller.signal
       });
+      conflict = response.status === 409;
+      // Do not retain a stale, conflicting copy after another tab cleared it.
+      // Its fields remain visible here. Never remove a different pending retry.
+      if (conflict && current.provisional) forget(current.key, [retryPrefix + current.slot]);
       if (!response.ok) throw new Error('http_failure');
       const receipt = await response.json();
       if (receipt?.ok !== true || receipt.received !== true || typeof receipt.id !== 'string' || !receipt.id.trim()) throw new Error('unacknowledged');
-      confirm(current.data, receipt, current.claim);
+      awaitingReceipt = false;
+      // The intake had this request before this page sent it: another copy or an earlier visit did.
+      const repeat = (receipt.duplicate === true || response.status === 200) && !current.unconfirmed;
+      confirm(current.data, receipt, repeat ? null : current.claim);
+      countReceipt(current.key, repeat, current.data.service);
       attempt = null;
     } catch (_) {
-      status.textContent = (navigator.onLine === false ? 'You appear to be offline. ' : controller.signal.aborted ? 'This is taking longer than expected. ' : '') +
-        'We could not confirm your request. Your details are still here. Retry this request, or call (239) 397-2048.';
+      if (awaitingReceipt) {
+        current.unconfirmed = true;
+        form.dispatchEvent(new Event('pt:submit-unconfirmed'));
+      }
+      status.textContent = conflict
+        ? 'We could not confirm this copy. Check your other tab for a receipt or call (239) 397-2048 before sending again.'
+        : (navigator.onLine === false ? 'You appear to be offline. ' : controller.signal.aborted ? 'This is taking longer than expected. ' : '') +
+          'We could not confirm your request. Your details are still here. Retry this request, or call (239) 397-2048.';
       submit.textContent = 'Retry request';
       // A backend error body or thrown exception may contain PII: log a fixed message only.
       console.error('Repair request submission failed.');
@@ -418,6 +659,14 @@
                 (dialog && document.activeElement === $('request-heading')))) {
         submit.focus();
       }
+      // Safari does not focus a tapped button. Skip only if the visitor moved to
+      // something that stayed usable during the send, such as the call link.
+      const focused = document.activeElement;
+      const stayed = !focused || [document.body, dialog, $('request-heading')].includes(focused) ||
+        controls.some(({control}) => control === focused);
+      if (status.textContent && stayed && (!dialog || dialog.open)) {
+        status.scrollIntoView?.({block:'nearest', inline:'nearest'});
+      }
     }
   });
   const loadFallback = $('request-load-fallback');
@@ -426,6 +675,9 @@
     loadFallback.hidden = true;
   }
   // Restore after the readiness check so a draft is only offered on a usable form.
-  if (!form.hidden) restoreDraft();
+  if (!form.hidden) {
+    restoreDraft();
+    if (!validateNotes()) status.textContent = notes.validationMessage;
+  }
   renderService();
 })();

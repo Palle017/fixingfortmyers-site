@@ -43,7 +43,7 @@ for(const file of assets){
   if(file==='contact-config.js')assert.match(body,/endpoint:\s*'https:\/\/perfect-timing-cloud-intake\.prudhvi-pallempati\.chatgpt\.site'/);
   if(file==='bay-one-config.js'){
     assert.match(body,/enabled:\s*true/);assert.doesNotMatch(body,/(?:token|password|secret)\s*:/i);
-    const endpoint=body.match(/endpoint:\s*'([^']+)'/);assert.ok(endpoint);assert.equal(endpoint[1],'https://bay-one-website-assistant.ubnvs1.chatgpt.site');bayOneEndpoint=endpoint[1];
+    const endpoint=body.match(/endpoint:\s*'([^']+)'/);assert.ok(endpoint);assert.equal(endpoint[1],'https://bay-one-agent-proxy.prudhvi-tools.workers.dev');bayOneEndpoint=endpoint[1];
   }
 }
 const bayOneResponse=await fetch(new URL('/healthz',bayOneEndpoint),{headers:{'Cache-Control':'no-cache'},signal:AbortSignal.timeout(20000)});

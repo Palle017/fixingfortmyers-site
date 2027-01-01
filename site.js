@@ -24,26 +24,35 @@
     } catch (_) { return false; }
   };
   const analyticsUrlSafe = stripClick();
-  const leadAttribution = (() => {
+  // Campaigns belong to the arrival, not every subsequent page in the tab.
+  const arrivalChannel = (() => {
     const campaign = param('utm_source'), medium = param('utm_medium'), name = param('utm_campaign');
     const paid = (validClick(click) && (!campaign || campaign === 'google')) ||
       (campaign === 'google' && ['cpc','ppc','paid_search','paidsearch'].includes(medium)) || campaign === 'google_ads';
+    const localPosts = new Map([['mobile_no_start_a','no_start'], ['walnut_a','walnut'], ['major_b','major']]);
+    const post = name === 'local_free_202610' && localPosts.get(param('utm_content'));
     let source = '';
     if (paid) {
       const group = [param('utm_content'), name].find(value => groups.includes(value));
       source = group ? 'google_ads_'+group : 'google_ads';
-    } else if (campaign === 'google' && name === 'gbp') source = 'gbp';
+    } else if (post && campaign === 'google' && medium === 'organic') source = 'gbp_' + post;
+    else if (post && campaign === 'nextdoor' && medium === 'organic_social') source = 'nextdoor_' + post;
+    else if (campaign === 'google' && name === 'gbp') source = 'gbp';
     else if (campaign === 'google' && medium === 'organic') source = 'google_organic';
     else if (campaign) source = channels.has(campaign) ? campaign : 'other';
     try {
       const host = new URL(document.referrer).hostname.toLowerCase();
-      const internal = host.replace(/^www\./, '') === location.hostname.replace(/^www\./, '');
-      const domains = [['gemini.google.com','gemini'],['chatgpt.com','chatgpt'],['chat.openai.com','chatgpt'],['perplexity.ai','perplexity'],['claude.ai','claude'],['google.com','google'],['bing.com','bing'],['facebook.com','facebook'],['instagram.com','instagram']];
+      const internal = host === 'fixingfortmyers.com' || host.endsWith('.fixingfortmyers.com') || host === location.hostname;
+      const domains = [['gemini.google.com','gemini'],['chatgpt.com','chatgpt'],['chat.openai.com','chatgpt'],['perplexity.ai','perplexity'],['claude.ai','claude'],['google.com','google'],['bing.com','bing'],['facebook.com','facebook'],['instagram.com','instagram'],['nextdoor.com','nextdoor']];
       if (!source && !internal) {
         source = domains.find(([domain]) => host === domain || host.endsWith('.' + domain))?.[1] || 'other';
         if (source === 'google' && ['google.com','www.google.com'].includes(host)) source = 'google_organic';
       }
     } catch (_) { /* Empty or invalid referrers do not erase a known session source. */ }
+    return source;
+  })();
+  const leadAttribution = (() => {
+    let source = arrivalChannel;
     let gclid = source.startsWith('google_ads') && validClick(click) ? click : '';
     try {
       if (!source) {
@@ -59,8 +68,8 @@
     } catch (_) { /* A blocked store still permits attribution on the landing page. */ }
     return Object.freeze({channel:source || 'direct', ...(gclid ? {gclid} : {})});
   })();
-  // Attribution only accompanies a private form submission. The metrics API
-  // and GA4 receive a coarse category, never a click ID or campaign string.
+  // Only the private form submission can carry a click ID. Analytics uses
+  // fixed categories and never forwards the original campaign text.
   // The request page restores its local draft before site.js loads. Resolve
   // metadata at send time and never add it to the durable draft fingerprint.
   window.PT_REQUEST_ATTRIBUTION = (key, retry) => {
@@ -95,8 +104,15 @@
     '/no-start-diagnosis-fort-myers', '/oil-change-fort-myers', '/paint-correction-detailing-fort-myers',
     '/owner-desk', '/owner-desk-privacy',
     '/parts', '/pre-purchase-inspection-fort-myers', '/privacy-policy', '/race-car-modifications-fort-myers',
+    '/repair-guide-oil-viscosity-florida',
+    '/repair-guide-car-shakes-when-braking',
+    '/repair-guide-oil-additives-metal',
     '/repair-guide-ac-warm-at-idle', '/repair-guide-battery-keeps-dying', '/repair-guide-car-overheating',
+    '/repair-guide-lifetime-transmission-fluid',
+    '/repair-guide-diagnosis-before-parts',
     '/repair-guide-car-wont-start', '/repair-guide-ecu-tcm-programming', '/repair-guide-flashing-check-engine-light',
+    '/repair-guide-crooked-steering-wheel',
+    '/repair-guide-thud-over-bumps',
     '/repair-guides', '/request-a-repair', '/request-received', '/sms-terms',
     '/suspension-steering-repair-fort-myers', '/transmission-repair-cape-coral', '/transmission-repair-fort-myers',
     '/transmission-slipping-fort-myers', '/walnut-blasting-fort-myers', '/where-is-tony', '/workshop'
@@ -151,9 +167,45 @@
     ? metricPath === '/request-a-repair' && param('utm_content') === 'callback' ? 'profile_callback'
       : metricPath === '/' ? 'profile_home' : ''
     : '';
+  // Use GA4's native acquisition fields before its first hit. Only validated
+  // channel codes enter this function. Never pass URLs, click IDs or free text.
+  function googleCampaign(channel) {
+    if (!channel || channel === 'direct') return null;
+    if (channel.startsWith('google_ads')) {
+      const result = {campaign_source:'google', campaign_medium:'cpc', campaign_name:'google_ads'};
+      if (channel !== 'google_ads') result.campaign_content = channel.slice('google_ads_'.length);
+      return result;
+    }
+    if (channel === 'gbp' || channel.startsWith('gbp_')) {
+      const result = {campaign_source:'google', campaign_medium:'organic', campaign_name:'gbp'};
+      const content = profileEntry || channel.slice('gbp_'.length);
+      if (content) result.campaign_content = content;
+      return result;
+    }
+    if (channel === 'google_organic') return {campaign_source:'google', campaign_medium:'organic'};
+    if (channel === 'bing' || channel === 'google') {
+      const tagged = param('utm_source') === channel;
+      const medium = param('utm_medium');
+      const paid = ['cpc','ppc','paid_search','paidsearch'].includes(medium);
+      const fallback = tagged ? 'unknown' : channel === 'bing' ? 'organic' : 'referral';
+      return {campaign_source:channel, campaign_medium:tagged && paid ? 'cpc' :
+        tagged && ['organic','referral'].includes(medium) ? medium : fallback};
+    }
+    if (channel === 'facebook' || channel === 'instagram' || channel.startsWith('nextdoor')) {
+      const paidSocial = ['paid_social','paidsocial','cpc'].includes(param('utm_medium')) && param('utm_source') === channel;
+      const result = {campaign_source:channel.split('_')[0], campaign_medium:paidSocial ? 'paid_social' : 'social'};
+      if (channel.startsWith('nextdoor_')) result.campaign_content = channel.slice('nextdoor_'.length);
+      return result;
+    }
+    if (channel === 'qr') return {campaign_source:'qr', campaign_medium:'offline'};
+    if (channel === 'other' && param('utm_source')) return {campaign_source:'other', campaign_medium:'unknown'};
+    return {campaign_source:channel, campaign_medium:'referral'};
+  }
   if (gtagReady) {
     window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
     window.gtag('js', new Date());
+    const campaignFields = googleCampaign(arrivalChannel);
+    if (campaignFields) window.gtag('set', campaignFields);
     window.gtag('config', GA4_ID, {...safePage, send_page_view:false, allow_google_signals:false, allow_ad_personalization_signals:false});
     const tag = document.createElement('script');
     tag.async = true; tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + GA4_ID;
@@ -215,8 +267,15 @@
   // Service attribution is a fixed category, never arbitrary query text.
   const services = Object.freeze({diagnostics:'Diagnosis / not sure yet',injector:'Injector cleaning',ac:'A/C repair',brakes:'Brakes',electrical:'Electrical / no-start','no-start':'Electrical / no-start',battery:'Electrical / no-start',cooling:'Engine',engine:'Engine',transmission:'Transmission',programming:'Module programming',diesel:'Diesel',maintenance:'Oil change / maintenance',walnut:'Walnut blasting / carbon cleaning',detailing:'Detailing / paint correction'});
   const servicePages = {'auto-repair-alva-buckingham':'diagnostics','auto-repair-bonita-springs':'diagnostics','auto-repair-estero-san-carlos-park':'diagnostics','auto-repair-fort-myers-beach-iona':'diagnostics','auto-repair-pine-island':'diagnostics','auto-diagnostics-fort-myers':'diagnostics','check-engine-light-diagnosis-fort-myers':'diagnostics','ac-repair-fort-myers':'ac','brake-repair-fort-myers':'brakes','auto-electrical-repair-fort-myers':'electrical','no-start-diagnosis-fort-myers':'no-start','battery-replacement-fort-myers':'battery','engine-repair-cape-coral':'engine','engine-repair-fort-myers':'engine','transmission-repair-fort-myers':'transmission','module-programming-fort-myers':'programming','diesel-repair-fort-myers':'diesel','diesel-repair-lehigh-acres':'diesel','oil-change-fort-myers':'maintenance','repair-guide-car-wont-start':'no-start','repair-guide-ac-warm-at-idle':'ac','repair-guide-battery-keeps-dying':'battery'};
+  servicePages['repair-guide-oil-viscosity-florida'] = 'maintenance';
+  servicePages['repair-guide-car-shakes-when-braking'] = 'brakes';
+  servicePages['repair-guide-oil-additives-metal'] = 'engine';
   Object.assign(servicePages,{'repair-guide-ecu-tcm-programming':'programming','cooling-system-repair-fort-myers':'cooling','repair-guide-car-overheating':'cooling','repair-guide-flashing-check-engine-light':'diagnostics','walnut-blasting-fort-myers':'walnut','paint-correction-detailing-fort-myers':'detailing','detailing-fort-myers':'detailing','engine-rebuild-vs-replacement-fort-myers':'engine','engine-knocking-noise-fort-myers':'engine','transmission-repair-cape-coral':'transmission','transmission-repair-fort-myers':'transmission','transmission-slipping-fort-myers':'transmission','alternator-starter-repair-fort-myers':'electrical','blue-smoke-burning-oil-fort-myers':'engine','head-gasket-overheating-damage-fort-myers':'cooling','fuel-system-repair-fort-myers':'diagnostics','pre-purchase-inspection-fort-myers':'diagnostics'});
-  const validService = key => typeof key === 'string' && Object.hasOwn(services,key);
+  servicePages['repair-guide-crooked-steering-wheel'] = 'diagnostics';
+  servicePages['repair-guide-thud-over-bumps'] = 'diagnostics';
+  servicePages['repair-guide-lifetime-transmission-fluid'] = 'transmission';
+  servicePages['repair-guide-diagnosis-before-parts'] = 'diagnostics';
+  const validService = key => typeof key === 'string' && Object.prototype.hasOwnProperty.call(services, key);
   const requestedService = new URLSearchParams(location.search).get('service');
   const pageService = servicePages[location.pathname.replace(/^\//,'').replace(/\.html$/,'')];
   const serviceKey = validService(requestedService) ? requestedService : validService(pageService) ? pageService : '';
@@ -286,7 +345,14 @@
     if (details && !details.value) details.value = walnutPrefill;
   }
   const form = byId('bookingForm');
-  if (!form || form.dataset.intakeVersion === '1') return;
+  if (!form) return;
+  if (form.dataset.intakeVersion === '1') {
+    // Only v1 signals actual sends here. Its GA4 errors also cover missing
+    // configuration, and the legacy sender reports its own attempts below.
+    form.addEventListener('pt:submit-attempted', () => reportMetric('submit_attempted', false));
+    form.addEventListener('pt:submit-unconfirmed', () => reportMetric('submit_unconfirmed', false));
+    return;
+  }
   window.PT_REPAIR_CONTEXT.applyService(serviceKey);
   const problemField = byId('request-details');
   if (problemField) problemField.addEventListener('input',()=>problemField.setCustomValidity(problemField.maxLength>0&&problemField.value.length>problemField.maxLength?'Your notes are preserved. Please shorten them to fit the form before sending.':''));
