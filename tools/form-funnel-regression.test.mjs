@@ -141,6 +141,35 @@ test('programming links retain service and private optional details only in the 
   }
 });
 
+for (const [file, group, service] of [
+  ['auto-diagnostics-fort-myers.html', 'engine', 'diagnostics'],
+  ['walnut-blasting-fort-myers.html', 'walnut', 'walnut'],
+]) {
+  test(file + ': protect the incoming click ID before loading files and retain it for the private callback', async t => {
+    const click = 'TEST_ONLY_PRIVATE_CLICK_5678';
+    const landing = load(t, file, '?utm_source=google&utm_medium=cpc&utm_campaign=google_ads&utm_content=' + group + '&gclid=' + click);
+    const policies = landing.d.querySelectorAll('meta[name="referrer"]');
+    assert.equal(policies.length, 1);
+    assert.equal(policies[0].content, 'strict-origin');
+    const firstFile = landing.d.querySelector('link[href], style, script, img');
+    assert.ok(policies[0].compareDocumentPosition(firstFile) & landing.w.Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.doesNotMatch(landing.w.location.href, /gclid/);
+
+    const link = landing.d.querySelector('.service-hero__actions a[href^="/request-a-repair"]');
+    assert.equal(link.search, '?service=' + service);
+    assert.equal(landing.d.querySelector('.mobile-contact-bar a[href^="/request-a-repair"]').href, link.href);
+    const form = load(t, 'request-a-repair.html', link.search, {
+      referrer: landing.w.location.origin + '/', session: {...landing.w.sessionStorage}
+    });
+    const lead = await callback(form);
+    assert.equal(lead.body.channel, 'google_ads_' + group);
+    assert.equal(lead.body.service, service);
+    assert.equal(lead.body.gclid, click);
+    assert.doesNotMatch(JSON.stringify([landing.w.dataLayer, landing.calls, form.w.dataLayer,
+      form.calls.filter(c => c !== lead), {...form.w.localStorage}]), /TEST_ONLY_PRIVATE|gclid/);
+  });
+}
+
 test('ad click survives a service page and lost callback response without entering analytics or a durable draft', async t => {
   const click='TEST_ONLY_PRIVATE_CLICK_1234';
   const landing=load(t,'module-programming-fort-myers.html','?utm_source=google&utm_medium=cpc&utm_content=programming&gclid='+click);
