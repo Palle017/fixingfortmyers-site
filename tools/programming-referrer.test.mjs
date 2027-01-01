@@ -159,8 +159,14 @@ test('Chrome does not repeat a programming-page click ID in same-origin requests
   const leaking = sameOrigin.filter(entry => entry.referer.includes(clickId));
   assert.ok(sameOrigin.length >= 19, `expected the programming page assets, got ${sameOrigin.length}`);
   assert.equal(leaking.length, 0, leaking.map(entry => entry.path + ' ' + entry.referer).join('\n'));
+  // Fonts named in the shared stylesheet send that file as the referrer. The
+  // click ID still stays out of every same-origin request.
+  const fontStylesheet = origin + '/self-hosted-fonts.css?v=20261227-referrer';
   for (const entry of sameOrigin) {
     if (!entry.referer) continue;
-    assert.equal(entry.referer, origin + '/', entry.path);
+    assert.ok(
+      entry.referer === origin + '/' || entry.referer === fontStylesheet,
+      entry.path + ' ' + entry.referer,
+    );
   }
 });
