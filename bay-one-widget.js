@@ -7,30 +7,43 @@
   if (document.getElementById('bay-one-widget')) return;
   const script = document.currentScript;
   const apiBase = String(config.endpoint || window.PT_CONTACT_CONFIG?.endpoint || '').replace(/\/$/, '');
-  const leadBase = String(window.PT_CONTACT_CONFIG?.endpoint || apiBase).replace(/\/$/, '');
+  // A working chat service is not a fallback destination for callback details.
+  const leadBase = String(window.PT_CONTACT_CONFIG?.endpoint || '').trim().replace(/\/$/, '');
   if (!apiBase) return;
   // Notes carried from Bay One on another page are restored even if the server is now unreachable.
   const handoffKey = 'pt-bayone-service-draft-v1';
-  function prefillService(summary, service, fields = {}) {
-    const details = document.getElementById('request-details');
-    if (!details) return false;
-    const existing = details.value.trim();
+  function prefillService(form, summary, service, fields = {}) {
+    if (form.hidden || form.getAttribute('aria-busy') === 'true') return false;
+    const v1 = form.dataset.intakeVersion === '1';
+    const details = form.querySelector(v1 ? '#request-notes' : '#request-details');
+    if (!details || details.disabled) return false;
+    if (!form.dispatchEvent(new Event('pt:before-repair-prefill', {cancelable:true}))) return false;
+    // Apply a new service before input saves the draft. Reapplying the current
+    // one would reset an offer or a prefill the visitor already edited.
+    if (!v1 || form.querySelector('#request-service')?.value !== service) {
+      window.PT_REPAIR_CONTEXT?.applyService(service);
+    }
+    const options = details.closest('details');
+    if (options) options.open = true;
+    const existing = details.value;
     if (!existing.includes(summary)) {
       details.value = [existing, summary].filter(Boolean).join('\n\n');
       details.dispatchEvent(new Event('input', {bubbles:true}));
     }
-    window.PT_REPAIR_CONTEXT?.applyService(service);
     for (const [name,limit] of [['vehicle',160],['city',100],['starts',7],['stranded',7],['name',100],['phone',30]]) {
-      const field = document.getElementById('request-'+name), value = fields[name];
+      const field = form.querySelector('#request-'+name), value = fields[name];
       if (!field || field.dataset.userEdited === 'true' || typeof value !== 'string' || value.length > limit) continue;
       if (['starts','stranded'].includes(name) && !['yes','no','unknown'].includes(value)) continue;
-      if (field.value && field.value !== 'unknown') continue;
+      if (field.value && (v1 || field.value !== 'unknown')) continue;
       field.value = value; field.dispatchEvent(new Event('input',{bubbles:true}));
     }
     const instructions = document.getElementById('request-instructions');
     if (instructions) instructions.textContent = 'Review your Bay One notes below, add your name and callback number, and submit when ready. You can edit any detail. Nothing has been sent to the shop yet.';
-    if (details.value.length > details.maxLength) {
-      const note = document.getElementById('request-status');
+    const note = form.querySelector('#request-status');
+    if (v1 && note && !note.textContent) {
+      note.textContent = 'Review your Bay One notes. This request has not been sent yet.';
+    }
+    if (!v1 && details.maxLength > 0 && details.value.length > details.maxLength) {
       details.setCustomValidity('Your notes are preserved, but are longer than this form accepts. Please shorten them before sending.');
       if (note) note.textContent = 'All your notes are preserved below. This conversation is longer than the form accepts; review it and shorten the notes before sending.';
     }
@@ -38,7 +51,26 @@
   }
   try {
     const saved = JSON.parse(sessionStorage.getItem(handoffKey) || 'null');
-    if (saved && Date.now() - saved.at < 30*60*1000 && typeof saved.summary === 'string' && prefillService(saved.summary,saved.service,saved.intake || {})) sessionStorage.removeItem(handoffKey);
+    const form = document.getElementById('bookingForm');
+    if (saved && (!Number.isFinite(saved.at) || Math.abs(Date.now() - saved.at) >= 30*60*1000 || typeof saved.summary !== 'string')) {
+      sessionStorage.removeItem(handoffKey);
+    } else if (saved && form && !form.hidden) {
+      if (!prefillService(form, saved.summary, saved.service, saved.intake || {})) {
+        // A previous send can be restored before this script runs. Show the
+        // incoming notes separately without changing any field or retry key.
+        const review = document.createElement('details');
+        const label = document.createElement('summary');
+        label.textContent = 'Review and copy your Bay One notes. They won’t be sent with this retry.';
+        const text = document.createElement('p');
+        text.textContent = saved.summary;
+        text.style.whiteSpace = 'pre-wrap';
+        text.style.overflowWrap = 'anywhere';
+        review.append(label, text);
+        form.prepend(review);
+        document.getElementById('request-draft-clear')?.addEventListener('click', () => review.remove(), {once:true});
+      }
+      sessionStorage.removeItem(handoffKey);
+    }
   } catch (_) { /* An explicit service handoff still works without storage. */ }
 
   // A small optional entry stays visible when the receiver is offline.
@@ -104,16 +136,38 @@
 
     function handoff(event) {
       if (pendingLead) { event.preventDefault(); status.textContent = 'Retry the pending repair request to confirm receipt before starting another request. Its details are preserved.'; return; }
+      if (leadSent) { close(); return; }
       const card = widget.querySelector('.b1-lead'), typed = {};
       const notes = card ? card.querySelector('[name=details]').value.trim() : conversationNotes();
       const summary = notes ? `Customer notes from Bay One:\n${notes}` : '';
       const service = window.PT_REPAIR_CONTEXT?.service || '';
       for (const name of ['name','phone','city','vehicle','starts','stranded']) { const field = card?.querySelector(`[name=${name}]`); if (field) typed[name] = field.value.trim(); }
       const fields = {...state.intake, ...typed};
-      const samePage = summary && prefillService(summary,service,fields);
+      const form = document.getElementById('bookingForm');
+      if (summary && form) {
+        event.preventDefault();
+        if (!prefillService(form, summary, service, fields)) {
+          status.textContent = 'Check the current repair request for a receipt or retry option first. Your new notes are still here in chat.';
+          return;
+        }
+        close();
+        form.dispatchEvent(new Event('pt:repair-review'));
+        if (!form.closest('dialog[open]')) {
+          location.hash = 'contact';
+          form.scrollIntoView({behavior:'auto',block:'start'});
+          document.getElementById('request-name')?.focus({preventScroll:true});
+        }
+        return;
+      }
+      if (summary) {
+        try { sessionStorage.setItem(handoffKey, JSON.stringify({at:Date.now(), summary, service, intake:fields})); }
+        catch (_) {
+          event.preventDefault();
+          status.textContent = 'Your browser could not carry the notes to the form. Copy the important details before switching.';
+          return;
+        }
+      }
       close();
-      if (samePage) { event.preventDefault(); location.hash = 'contact'; document.getElementById('bookingForm').scrollIntoView({behavior:'auto',block:'start'}); document.getElementById('request-name')?.focus({preventScroll:true}); }
-      else if (summary) { try { sessionStorage.setItem(handoffKey,JSON.stringify({at:Date.now(),summary,service,intake:fields})); } catch (_) { status.textContent = 'Your browser could not carry the notes to the form. Copy the important details before switching.'; event.preventDefault(); open(); } }
     }
 
     function addMessage(speaker, text, estimate) {
@@ -179,7 +233,7 @@
         } catch (_) { throw Object.assign(new Error('Bay One is offline right now. Use the repair form or call the shop; your notes stay here.'),{offline:true}); }
         finally { clearTimeout(timer); }
         mediaReady=health.media==='ready' && leadBase===apiBase;
-        if(leadBase!==apiBase) {
+        if(leadBase && leadBase!==apiBase) {
           const mediaProbe=new AbortController(), mediaTimer=setTimeout(()=>mediaProbe.abort(),6000);
           fetch(leadBase+'/healthz',{credentials:'omit',cache:'no-store',signal:mediaProbe.signal})
             .then(response=>response.ok?response.json():null)
@@ -394,6 +448,10 @@
     leadCity.addEventListener('input', () => { leadCity.dataset.touched = '1'; leadCity.setCustomValidity(''); });
     leadForm.addEventListener('submit', async event => {
       event.preventDefault(); if (leadBusy || leadSent) return;
+      if (!leadBase) {
+        leadStatus.textContent = 'Your request was not sent. Online requests are unavailable right now. Your details are still here. Please call the shop.';
+        return;
+      }
       if (!pendingLead) {
         leadCity.setCustomValidity(leadCity.value.trim() ? '' : 'Enter your city or ZIP.');
         const details = leadForm.querySelector('[name=details]');
