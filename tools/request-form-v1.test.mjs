@@ -396,12 +396,21 @@ test('optional notes and a sanitized ?service= value are included in the posted 
   assert.equal(blank.calls[0].body.notes,null);
   assert.equal(blank.calls[0].body.source,'site_form_v1');
   noMailto(blank);
-  const long=setup(t);
-  long.fill();long.enter('request-notes',`${'A'.repeat(2000)}OVERFLOW`);long.send();await settle();
-  assert.equal(long.calls[0].body.notes,'A'.repeat(2000));
-  assert.equal(long.calls[0].body.notes.length,2000);
-  assert.equal(long.calls[0].body.source,'site_form_v1');
-  noMailto(long);
+  for (const page of ['index.html', 'request-a-repair.html']) {
+    const long=setup(t,{page});
+    const limit='A'.repeat(2000), notes=long.d.getElementById('request-notes');
+    long.fill();long.enter('request-notes',limit+'OVERFLOW');long.send();await settle();
+    assert.equal(long.calls.length,0);
+    assert.equal(notes.value,limit+'OVERFLOW');
+    assert.match(notes.validationMessage,/shorten.*2,000/i);
+    long.enter('request-notes',limit);
+    assert.equal(notes.validationMessage,'');
+    long.send();await settle();
+    assert.equal(long.calls.length,1);
+    assert.equal(long.calls[0].body.notes,limit);
+    assert.equal(long.calls[0].body.source,'site_form_v1');
+    noMailto(long);
+  }
   const tamper=setup(t);tamper.fill();tamper.d.getElementById('request-service').value='<img src=x onerror=alert(1)>';tamper.send();await settle();
   assert.equal(tamper.calls[0].body.service,null);
   assert.equal(tamper.calls[0].body.source,'site_form_v1');

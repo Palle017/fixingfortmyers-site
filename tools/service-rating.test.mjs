@@ -25,6 +25,9 @@ test('walnut blasting: hero offers Text Tony and the Google rating line', () => 
   const doc = new JSDOM(read('walnut-blasting-fort-myers.html')).window.document;
   const hero = doc.querySelector('.service-hero');
   const actions = [...hero.querySelectorAll('.service-hero__actions a')];
+  assert.equal(actions[0].textContent.trim(), 'Request walnut blasting');
+  assert.equal(actions[0].getAttribute('href'), '/request-a-repair?service=walnut');
+  assert.match(hero.textContent, /engine size and mileage.*if you know them/i);
   const call = actions.find(a => a.getAttribute('href') === 'tel:+12393972048');
   const text = actions.find(a => a.getAttribute('href')?.startsWith('sms:+12393972048'));
   assert.equal(call?.textContent.trim(), 'Call (239) 397-2048');
@@ -41,16 +44,22 @@ test('check engine light: repair links open the diagnostics form and Text Tony f
   const html = read('check-engine-light-diagnosis-fort-myers.html');
   const doc = new JSDOM(html).window.document;
   assert.equal(doc.title, 'Check Engine Light Diagnosis in Fort Myers | Perfect Timing');
-  assert.equal(doc.querySelector('meta[name="description"]')?.getAttribute('content'), 'Check engine light diagnosis in Fort Myers: codes, live data and targeted tests to find the failed part, not just the code. Call or text (239) 397-2048.');
+  const description = 'Check engine light diagnosis in Fort Myers. No code needed. Tony explains the cost first and credits the first hour of testing toward an approved repair.';
+  assert.equal(doc.querySelector('meta[name="description"]')?.getAttribute('content'), description);
   assert.equal(doc.querySelector('meta[property="og:title"]')?.getAttribute('content'), 'Check Engine Light Diagnosis in Fort Myers | Perfect Timing');
-  assert.equal(doc.querySelector('meta[property="og:description"]')?.getAttribute('content'), 'Check engine light diagnosis in Fort Myers: codes, live data and targeted tests to find the failed part, not just the code. Call or text (239) 397-2048.');
+  assert.equal(doc.querySelector('meta[property="og:description"]')?.getAttribute('content'), description);
   assert.equal(doc.querySelector('meta[name="twitter:title"]')?.getAttribute('content'), 'Check Engine Light Diagnosis in Fort Myers | Perfect Timing');
-  assert.equal(doc.querySelector('meta[name="twitter:description"]')?.getAttribute('content'), 'Check engine light diagnosis in Fort Myers: codes, live data and targeted tests to find the failed part, not just the code. Call or text (239) 397-2048.');
+  assert.equal(doc.querySelector('meta[name="twitter:description"]')?.getAttribute('content'), description);
   assertNoPrivateAddress(assert, html);
   assert.doesNotMatch(html, /penguin-ac/);
-  const repairLinks = [...doc.querySelectorAll('a')].filter(a => /^Request(?: a)? [Rr]epair$/.test(a.textContent.replace(/\s+/g, ' ').trim()));
+  const repairLinks = [...doc.querySelectorAll('a[href^="/request-a-repair"]')];
   assert.equal(repairLinks.length, 6, 'nav, mobile menu, hero, mid-page CTA, footer, and mobile bar');
   for (const link of repairLinks) assert.equal(link.getAttribute('href'), '/request-a-repair?service=diagnostics');
+  const hero = doc.querySelector('.service-hero');
+  assert.equal(hero.querySelector('.service-hero__actions a').textContent.trim(), 'Request a diagnosis');
+  assert.match(hero.textContent, /don[’']t need a fault code/i);
+  assert.match(hero.textContent, /if you approve the repair, we credit the first hour/i);
+  assert.ok(doc.querySelector('main a[href="/auto-diagnostics-fort-myers#diagnostic-hour"]'));
   assert.doesNotMatch(html, /href="\/\?service=diagnostics#contact"/);
   const actions = [...doc.querySelector('.service-hero__actions').querySelectorAll('a')];
   const call = actions.find(a => a.getAttribute('href') === 'tel:+12393972048');
@@ -66,6 +75,37 @@ test('check engine light: repair links open the diagnostics form and Text Tony f
   const textLinkRule = /\.service-hero__actions \.home-start__schedule-link\{[^}]*color:#a6dfff[^}]*font-weight:600/;
   assert.match(read('clean-layout.css'), textLinkRule);
   assert.match(read(bundleHref), textLinkRule);
+});
+
+test('diagnosis and programming descriptions agree with the page and service data', t => {
+  for (const file of ['check-engine-light-diagnosis-fort-myers.html', 'module-programming-fort-myers.html']) {
+    const dom = new JSDOM(read(file));
+    t.after(() => dom.window.close());
+    const d = dom.window.document;
+    const description = d.querySelector('meta[name="description"]').content;
+    const nodes = [...d.querySelectorAll('script[type="application/ld+json"]')].flatMap(script => {
+      const data = JSON.parse(script.textContent);
+      return data['@graph'] || [data];
+    });
+    for (const type of ['Service', 'WebPage']) {
+      assert.equal(nodes.find(node => node['@type'] === type)?.description, description, file);
+    }
+    for (const selector of ['meta[property="og:description"]', 'meta[name="twitter:description"]']) {
+      assert.equal(d.querySelector(selector).content, description);
+    }
+    if (file.startsWith('module-')) {
+      assert.match(description, /compatibility before buying a new or used module/i);
+      assert.match(d.querySelector('main').textContent, /support depends on the vehicle/i);
+      assert.doesNotMatch(description, /we.ll program it/i);
+    } else {
+      const faq = nodes.find(node => node['@type'] === 'FAQPage');
+      const answer = faq.mainEntity.find(q => q.name.includes('keep driving')).acceptedAnswer.text;
+      assert.equal(d.querySelector('.faq-item p').textContent, answer);
+      for (const copy of [answer, d.querySelector('.service-hero__desc').textContent]) {
+        assert.match(copy, /light flashes.*pull over.*turn off the engine.*roadside/i);
+      }
+    }
+  }
 });
 
 test('engine repair: Request Repair links open the dedicated form for the engine service', () => {

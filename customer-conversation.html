@@ -2,62 +2,70 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="robots" content="noindex, nofollow, noarchive">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https: http://127.0.0.1:* http://localhost:*; img-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="theme-color" content="#08090c">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>Repair conversation | Perfect Timing Auto Repair</title>
-  <link rel="stylesheet" href="customer-conversation.css?v=20261106-bayone-public">
-  <script src="customer-conversation-config.js?v=20261106-bayone-public" defer></script>
-  <script type="module" src="customer-conversation.js?v=20261106-bayone-public"></script>
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="stylesheet" href="customer-conversation.css?v=20261227-repair-conversations">
+  <script src="customer-conversation-config.js?v=20261227-repair-conversations" defer></script>
+  <script type="module" src="customer-conversation.js?v=20261227-repair-conversations"></script>
 </head>
 <body>
-  <main>
-    <a class="brand" href="index.html">Perfect Timing Auto Repair</a>
-    <p class="eyebrow">Your repair details, together</p>
-    <h1>Repair conversation</h1>
-    <p id="unavailable">Website conversations are not open yet. <a href="request-a-repair.html">Use our repair request form</a> or <a href="tel:+12393972048">call Tony at (239) 397-2048</a>.</p>
-    <noscript><p>JavaScript is required for saved conversations. The repair request form and phone number above remain available.</p></noscript>
-    <section id="conversation-app" aria-label="Customer conversation" hidden>
-      <p id="conversation-status" class="status" role="status" aria-live="polite"></p>
-      <p><a href="request-a-repair.html">Prefer the ordinary short repair request form?</a></p>
-      <section id="intake-guide" aria-labelledby="guide-heading">
-        <h2 id="guide-heading">Tell Tony what is happening</h2>
-        <p>A name and callback number help Tony find your request and know who to call back. Everything else can be added later. No sign-in is needed.</p>
-        <p>Your answers stay in this tab as an unsent draft until you review and send. Closing the tab may discard the draft.</p>
-        <p id="question-progress"></p>
-        <form id="question-form" action="customer-conversation.html" method="post">
-          <label id="question-label" for="question-answer"></label>
-          <div id="question-control"></div>
-          <p id="question-help"></p>
-          <p id="question-error" class="error" role="alert"></p>
-          <div class="actions"><button id="question-back" type="button" class="secondary">Back</button><button type="submit">Continue</button><button id="question-unknown" type="button" class="secondary" hidden>Not sure</button><button id="question-later" type="button" class="secondary" hidden>I'll add this later</button></div>
-          <button id="skip-optional-details" type="button" class="secondary" hidden>Skip optional details and review</button>
-        </form>
-        <section id="intake-review" aria-labelledby="review-heading" hidden>
-          <h2 id="review-heading" tabindex="-1">Review your repair inquiry</h2>
-          <dl id="review-answers"></dl>
-          <p>Sending saves one repair inquiry and this clarification transcript. It does not request an appointment, authorize repairs, or opt you into text messages.</p>
-          <button id="send-inquiry" type="button">Send repair inquiry</button>
-        </section>
-      </section>
-      <section id="saved-conversation" aria-labelledby="messages-heading" hidden>
-        <h2 id="messages-heading" tabindex="-1">Saved messages</h2>
-        <p id="access-expiry"></p>
-        <div class="privacy-note">Your private return link opens only this conversation. Anyone with it can read and reply until it expires or is revoked. It is not a verified account.</div>
-        <div class="actions"><button id="copy-return-link" type="button" class="secondary">Copy private return link</button><button id="refresh-messages" type="button" class="secondary">Refresh messages</button></div>
-        <details><summary>Details in the initial request</summary><dl id="repair-details"></dl></details>
-        <ol id="messages" aria-label="Saved conversation messages"></ol>
-        <form id="reply-form" action="customer-conversation.html" method="post">
-          <label for="reply-body">Add a message for Tony</label>
-          <textarea id="reply-body" name="body" rows="4" maxlength="4000" required aria-describedby="reply-help"></textarea>
-          <p id="reply-help">You can add repair details here later; the initial request above stays as sent. Replies are asynchronous. An immediate reply or visit is not guaranteed. Use the Send message button; Enter adds a new line.</p>
-          <button type="submit">Send message</button>
-        </form>
-      </section>
-      <button id="retry-pending" type="button" hidden>Check and retry pending send</button>
-      <p class="call-note">Need to speak with Tony? <a href="tel:+12393972048">Call (239) 397-2048</a>. A conversation cannot confirm an appointment. Tony must speak with you by phone and verbally confirm before it becomes official.</p>
+  <main class="rc-panel" id="conversation-panel">
+    <header class="rc-header">
+      <a class="rc-logo" href="/" aria-label="Perfect Timing Auto Repair, home"><img src="/assets/nav-pt-logo-176.webp" alt="" width="54" height="54"></a>
+      <div class="rc-heading">
+        <h1 class="rc-title">Repair conversation</h1>
+        <p class="rc-subtitle" id="conversation-subtitle">Private, with Tony at Perfect Timing</p>
+      </div>
+      <a class="rc-call" href="tel:+12393972048" aria-label="Call Tony at (239) 397-2048">Call</a>
+    </header>
+
+    <section class="rc-card" id="unavailable">
+      <h2>Repair conversations are not open yet</h2>
+      <p>Use our <a href="/request-a-repair">repair request form</a> or call Tony at <a href="tel:+12393972048">(239) 397-2048</a>.</p>
+      <noscript><p>Saved conversations need JavaScript. The form and phone number above work without it.</p></noscript>
     </section>
+
+    <div class="rc-app" id="conversation-app" hidden>
+      <section class="rc-card" id="step-open" aria-labelledby="open-heading" hidden>
+        <h2 id="open-heading" tabindex="-1">Open your repair conversation</h2>
+        <p>This private link opens one saved conversation about your repair. You don't need an account.</p>
+        <p>Keep the link. It brings you back to the same messages on any phone or computer.</p>
+        <button class="rc-primary" id="open-button" type="button">Open conversation</button>
+      </section>
+      <section class="rc-card" id="step-link" aria-labelledby="link-heading" hidden>
+        <h2 id="link-heading" tabindex="-1"></h2>
+        <p id="link-text"></p>
+        <p>Call Tony at <a href="tel:+12393972048">(239) 397-2048</a>, or use the <a href="/request-a-repair">repair request form</a> for a new repair.</p>
+      </section>
+
+      <section class="rc-thread" id="step-thread" aria-label="Saved conversation" hidden>
+        <p class="rc-disclaimer">Keep your link private: anyone who has it can read and reply here. We don't text you when Tony replies, so check back.</p>
+        <div class="rc-messages" id="messages" role="log" aria-label="Messages" aria-live="polite" aria-relevant="additions" tabindex="0">
+          <button class="rc-chip" id="earlier-button" type="button" hidden>Show earlier messages</button>
+          <p class="rc-empty" id="messages-empty" hidden>No messages yet. Tell Tony what's going on with your vehicle.</p>
+          <ol class="rc-list" id="message-list"></ol>
+        </div>
+        <button class="rc-chip rc-jump" id="jump-button" type="button" hidden>New message</button>
+        <form class="rc-composer" id="composer" action="customer-conversation.html" method="post">
+          <label class="rc-label" for="message-text">Message Tony</label>
+          <div class="rc-input-row">
+            <textarea id="message-text" rows="2" maxlength="4000" placeholder="Type your message" autocomplete="off" aria-describedby="conversation-status"></textarea>
+            <button class="rc-send" id="send-button" type="submit" aria-label="Send message"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 12 7-7 7 7M12 5v14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          </div>
+        </form>
+      </section>
+      <p class="rc-status" id="conversation-status" role="status" aria-live="polite"></p>
+      <div class="rc-footer" id="thread-footer" hidden>
+        <span>A message can't confirm an appointment. Tony confirms by phone.</span>
+        <button class="rc-link-button" id="sign-out-button" type="button">Close on this device</button>
+      </div>
+    </div>
   </main>
 </body>
 </html>
