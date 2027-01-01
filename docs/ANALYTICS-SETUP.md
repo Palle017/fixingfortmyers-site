@@ -68,14 +68,25 @@ source keeps the same request key and omits uncertain attribution.
    after the intake returns a positive saved receipt, not when a user opens the
    form, presses Send, or opens an unsent SMS/email draft. Do not also count a
    thank-you page view as another conversion for the same request.
-   Repeated acknowledgments for the same saved receipt are deduplicated in page
-   memory. Receipt IDs are never included in an analytics event. `phone_click`
+   Open copies of the form in one browser count the same saved receipt once. This
+   is still a browser count: a closed page or a blocked tag can change it. Use the
+   saved repair requests in Owner Desk as the exact number. Receipt IDs are never
+   included in an analytics event. `phone_click`
    remains a separate interaction and does not establish an answered call.
-5. Add an event-scoped custom dimension for `lead_source` if that fixed-source
-   breakdown is needed in reports. Use page paths for page-level performance.
-   The deliberate removal of raw referrers and URL queries means default GA4
-   source/campaign reports may lack normal attribution. Use this bounded custom
-   source dimension; do not restore arbitrary URLs to improve attribution.
+5. In Traffic acquisition, compare Session source / medium and Session campaign.
+   On a new tagged or external arrival, the site sets native campaign fields
+   before the first Google hit. Google Search maps to google / organic, tagged
+   profile links to google / organic with campaign gbp, and recognized Google
+   Ads to google / cpc with campaign google_ads. Untagged Google links alone
+   cannot reliably separate Maps, Search and the business profile. Other
+   referrals use fixed source categories. No raw URLs, click IDs or arbitrary
+   campaign text are passed to analytics. Internal navigation keeps the saved
+   form channel without starting another campaign. Direct means no usable
+   signal. This change cannot recover attribution missing from old sessions.
+   For saved requests use the Owner Desk breakdown, which retains the last
+   recognized source in the tab. Blocked analytics and abandoned forms make
+   a count of sessions different from a count of saved requests. The optional
+   event-scoped dimension `lead_source` provides a coarser category.
 6. Validate one owner-authorized test request in Realtime/DebugView and the
    actual intake, then confirm only one key event. Also check phone/text clicks
    separately; a click does not prove a completed call or sent message.

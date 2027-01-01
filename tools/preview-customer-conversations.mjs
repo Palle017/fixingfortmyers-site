@@ -1,62 +1,44 @@
-// Loopback-only, memory-only synthetic UI preview. No private source, live endpoints or alerts.
+// Loopback-only synthetic preview of the customer page. No private source, live endpoint, alert or real message.
+//   node tools/preview-customer-conversations.mjs --port=18947
+// Open the printed link in Chrome, Edge or Firefox. Safari refuses the preview's secure cookie on http://localhost.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {randomUUID} from 'node:crypto';
-import {QUESTIONS,UUID,CAPABILITY,makeIntake,makeAnswerList} from '../customer-conversation-protocol.js';
+import {mockApi} from './customer-conversation-mock.mjs';
 
-const argument=process.argv[2]||'--port=18947';
-if(process.argv.length>3||!/^--port=\d+$/.test(argument))throw Error('Use --port=18947.');
-const port=Number(argument.slice(7));if(port<1024||port>65535)throw Error('Use a port from 1024 through 65535.');
-const origin='http://127.0.0.1:'+port,root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const files=new Set(['customer-conversation.html','customer-conversation.css','customer-conversation.js','customer-conversation-protocol.js']);
-const conversations=new Map();
-const json=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(body));};
-async function body(req){let value='';for await(const chunk of req){value+=chunk;if(Buffer.byteLength(value)>20000)throw Error('size');}return JSON.parse(value);}
-const view=(record,after=0)=>({ok:true,conversation:{id:record.id,leadId:record.id,expiresAt:'2099-01-01T00:00:00.000Z',repair:record.intake},messages:record.messages.filter(m=>m.sequence>after),cursor:record.messages.at(-1)?.sequence||0});
-function append(record,role,text,operationId){const row={id:randomUUID(),sequence:record.messages.length+1,role,body:text,operationId,createdAt:new Date().toISOString()};record.messages.push(row);return row;}
-const server=http.createServer(async(req,res)=>{
-  res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Robots-Tag','noindex, nofollow');res.setHeader('X-Content-Type-Options','nosniff');
-  try{
-    const url=new URL(req.url,origin);
-    if(req.headers.origin&&req.headers.origin!==origin)return json(res,403,{ok:false});
-    if(url.pathname==='/customer-conversation-config.js'){res.setHeader('Content-Type','application/javascript');return res.end('window.PT_CUSTOMER_CONVERSATION_CONFIG='+JSON.stringify({enabled:true,endpoint:origin})+';');}
-    if(req.method==='POST'&&url.pathname==='/conversations'){
-      const input=await body(req);
-      if(!UUID.test(input.conversationId)||!UUID.test(input.operationId)||!CAPABILITY.test(input.accessToken)||!Array.isArray(input.answers))return json(res,400,{ok:false});
-      let record=conversations.get(input.conversationId);
-      if(record&&record.token!==input.accessToken)return json(res,404,{ok:false});
-      if(!record){
-        const v2=input.schemaVersion===2,choices=Object.fromEntries(input.answers.map(({field,...choice})=>[field,choice]));
-        const typed=v2?makeAnswerList(choices):null;
-        if(v2&&JSON.stringify(input.intake)!==JSON.stringify(makeIntake(choices,{schemaVersion:2})))return json(res,400,{ok:false});
-        record={id:input.conversationId,token:input.accessToken,intake:{...input.intake,...(v2?{fieldStates:Object.fromEntries(typed.map(item=>[item.field,item.state]))}:{})},messages:[],operations:new Map()};
-        for(const question of QUESTIONS){const choice=v2?typed.find(item=>item.field===question.field):input.answers.find(item=>item.field===question.field);if(v2&&choice.state!=='provided')continue;const answer=choice?.answer;if(typeof answer!=='string')return json(res,400,{ok:false});append(record,'guide',question.prompt,input.operationId);append(record,'customer',answer,input.operationId);}
-        const last=record.messages.at(-1);record.operations.set(input.operationId,{operationId:input.operationId,messageId:last.id,sequence:last.sequence});
-        append(record,'owner','Synthetic preview reply: the shop can respond in this saved conversation. No real customer message was sent.',randomUUID());
-        conversations.set(record.id,record);
-      }
-      return json(res,201,{...view(record),receipt:record.operations.get(input.operationId)});
+const argument = process.argv[2] || '--port=18947', port = Number(argument.slice(7));
+if (process.argv.length > 3 || !/^--port=\d+$/.test(argument) || port < 1024 || port > 65535) throw Error('Use --port= with a number from 1024 through 65535.');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), origin = 'http://localhost:' + port;
+const types = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.webp': 'image/webp', '.woff2': 'font/woff2', '.ico': 'image/x-icon'};
+const files = new Map(['customer-conversation.css', 'customer-conversation.js', 'customer-conversation-protocol.js', 'assets/nav-pt-logo-176.webp', 'assets/fonts/barlow-400-latin.woff2', 'assets/fonts/barlow-600-latin.woff2', 'assets/fonts/barlow-800-latin.woff2', 'favicon.ico'].map(name => ['/' + name, name]));
+for (const name of ['/customer-conversation', '/customer-conversation.html']) files.set(name, 'customer-conversation.html');
+
+const api = mockApi(), sample = api.create();
+api.add(sample, 'customer', 'Synthetic preview: the engine stalls at red lights.');
+api.add(sample, 'shop', 'Synthetic preview: thanks. Does it happen with the A/C off too?');
+const link = origin + '/customer-conversation#k=' + api.link(sample);
+
+const server = http.createServer(async (request, response) => {
+  const url = new URL(request.url, origin);
+  response.setHeader('Cache-Control', 'no-store'); response.setHeader('Referrer-Policy', 'no-referrer'); response.setHeader('X-Robots-Tag', 'noindex, nofollow'); response.setHeader('X-Content-Type-Options', 'nosniff');
+  const json = ({status, body, headers = {}, setCookie}) => {
+    if (setCookie) response.setHeader('Set-Cookie', `${setCookie.name}=${setCookie.value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${setCookie.value ? 86400 : 0}`);
+    response.writeHead(status, {'Content-Type': 'application/json; charset=utf-8', ...headers}); response.end(JSON.stringify(body));
+  };
+  try {
+    if (request.headers.host !== 'localhost:' + port || (request.headers.origin && request.headers.origin !== origin)) return json({status: 403, body: {ok: false, code: 'origin_refused'}});
+    if (url.pathname === '/customer-conversation-config.js') { response.writeHead(200, {'Content-Type': types['.js']}); return response.end(`window.PT_CUSTOMER_CONVERSATION_CONFIG=${JSON.stringify({enabled: true, endpoint: origin})};`); }
+    if (url.pathname.startsWith('/repair-conversations/')) {
+      let text = ''; for await (const chunk of request) { text += chunk; if (text.length > 20_000) return json({status: 413, body: {ok: false, code: 'too_large'}}); }
+      const cookies = Object.fromEntries((request.headers.cookie || '').split(';').map(part => part.trim().split('=')).filter(([name]) => name));
+      const reply = api.handle({method: request.method, path: url.pathname + url.search, headers: request.headers, cookies, body: text ? JSON.parse(text) : undefined});
+      if (reply.status === 201) setTimeout(() => api.add(sample, 'shop', 'Synthetic preview reply. No real message was sent.'), 4000).unref();
+      return json(reply);
     }
-    const match=url.pathname.match(/^\/conversations\/([a-f0-9-]{36})(?:\/(messages|operations)(?:\/([a-f0-9-]{36}))?)?$/);
-    if(match){
-      const record=conversations.get(match[1]);if(!record||req.headers.authorization!=='Bearer '+record.token)return json(res,404,{ok:false});
-      if(req.method==='GET'&&match[2]==='operations'){const receipt=record.operations.get(match[3]);return json(res,receipt?200:404,receipt?{ok:true,receipt}:{ok:false});}
-      if(req.method==='GET'&&!match[2])return json(res,200,view(record,Number(url.searchParams.get('after'))||0));
-      if(req.method==='POST'&&match[2]==='messages'){
-        const input=await body(req);if(!UUID.test(input.operationId)||typeof input.body!=='string'||!input.body.trim()||input.body.length>4000)return json(res,400,{ok:false});
-        let receipt=record.operations.get(input.operationId);
-        if(!receipt){const saved=append(record,'customer',input.body,input.operationId);receipt={operationId:input.operationId,messageId:saved.id,sequence:saved.sequence};record.operations.set(input.operationId,receipt);}
-        return json(res,201,{ok:true,receipt});
-      }
-      return json(res,405,{ok:false});
-    }
-    const name=url.pathname==='/'?'customer-conversation.html':url.pathname.slice(1);
-    if(req.method!=='GET'||!files.has(name))return json(res,404,{ok:false});
-    let data=fs.readFileSync(path.join(root,name));
-    if(name.endsWith('.html'))data=Buffer.from(data.toString().replace('<main>','<main><p class="privacy-note">Synthetic local preview — no messages sent. Memory resets when this process stops.</p>'));
-    res.setHeader('Content-Type',name.endsWith('.html')?'text/html; charset=utf-8':name.endsWith('.css')?'text/css; charset=utf-8':'application/javascript; charset=utf-8');res.end(data);
-  }catch{return json(res,400,{ok:false,error:'Synthetic preview request rejected'});}
+    const file = request.method === 'GET' && files.get(url.pathname);
+    if (!file) { response.writeHead(404); return response.end('Not part of this preview.'); }
+    response.writeHead(200, {'Content-Type': types[path.extname(file)]}); response.end(fs.readFileSync(path.join(root, file)));
+  } catch { if (!response.headersSent) json({status: 400, body: {ok: false, code: 'invalid_request'}}); else response.end(); }
 });
-server.listen(port,'127.0.0.1',()=>console.log(JSON.stringify({preview:origin+'/customer-conversation.html',synthetic:true,persistence:'memory only',productionEndpoints:false,notifications:false})));
+server.listen(port, '127.0.0.1', () => console.log('Synthetic preview only. Open this private link:\n' + link));
