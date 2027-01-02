@@ -210,9 +210,13 @@ class Attempt:
         return held
 
 
-def _current_receipt(state, requested):
-    receipt = state.get('receipt')
+def verified_receipt(receipt):
+    """Validate the shared browser and inbox receipt, independent of today's queue state."""
     if not isinstance(receipt, dict) or receipt.get('readbackVerified') is not True:
+        return False
+    # Match the receiver's closed schema before passing a receipt across the boundary.
+    if set(receipt) != {'planSha256', 'beforeSha256', 'afterSha256', 'capturedAt',
+                        'readbackAt', 'readbackVerified', 'counts'}:
         return False
     if any(not isinstance(receipt.get(key), str) or not re.fullmatch(r'[a-f0-9]{64}', receipt[key])
            for key in ('planSha256', 'beforeSha256', 'afterSha256')):
@@ -223,9 +227,29 @@ def _current_receipt(state, requested):
     if (not isinstance(counts, dict) or set(counts) != keys
         or any(type(value) is not int or not 0 <= value <= 1_000_000 for value in counts.values())
         or counts['conversationsChanged'] > counts['conversationsRead']
+        or counts['skippedConversations'] > counts['conversationsRead']
         or counts['newCards'] + counts['updatedCards'] > counts['conversationsChanged']
         or (counts['newCards'] + counts['updatedCards'] > 0 and counts['confirmedBatches'] == 0)):
         return False
+    # fromisoformat alone also accepts arbitrary separators and compact dates.
+    for key in ('capturedAt', 'readbackAt'):
+        if not isinstance(receipt[key], str) or not re.fullmatch(
+                r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:[0-5]\d)',
+                receipt[key], flags=re.ASCII):
+            return False
+    captured = _date(receipt.get('capturedAt'))
+    readback = _date(receipt.get('readbackAt'))
+    return bool(captured and readback and captured <= readback)
+
+
+def _current_receipt(state, requested):
+    receipt = state.get('receipt')
+    if not verified_receipt(receipt):
+        return False
+    if 'lastSuccessReceipt' in state:
+        latest = state['lastSuccessReceipt']
+        if not verified_receipt(latest) or latest != receipt:
+            return False
     start = _date(state.get('startedAt'))
     finish = _date(state.get('finishedAt'))
     captured = _date(receipt.get('capturedAt'))

@@ -175,7 +175,8 @@ class RunTransportTests(unittest.TestCase):
         self.archive.ingest.return_value={'ok':True}
         self.archive.plan_import.return_value=self.plan
         self.archive.verify_after.return_value={'ok':True,'problems':[]}
-        self.queue=mock.Mock();self.queue.completion.return_value={'synthetic':'verified receipt'}
+        from test_beside_runner_reliability import synthetic_receipt
+        self.queue=mock.Mock();self.queue.completion.side_effect=synthetic_receipt
 
     def open(self,req,timeout):
         body=json.loads(req.data);self.actions.append(body)
@@ -193,7 +194,8 @@ class RunTransportTests(unittest.TestCase):
                     # The server accepted progress, but its response was lost.
                     self.clock+=11
                     raise TimeoutError('PRIVATE transport detail must not be stored')
-        elif action=='complete':state.update(status='complete',phase='complete')
+        elif action=='complete':
+            state.update(status='complete',phase='complete',receipt=body['receipt'],lastSuccessReceipt=body['receipt'])
         elif action=='fail' and body['errorCode']=='WORKER_UNREACHABLE':
             raise error.HTTPError(req.full_url,400,'private response',{},None)
         if action=='baseline' and not any(row['action']=='claim' for row in self.actions):state.update(status='queued',phase='queued')

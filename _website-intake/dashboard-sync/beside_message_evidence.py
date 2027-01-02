@@ -52,6 +52,7 @@ def _observation(capture, observation):
     if not records and proof.get('empty_state_observed') is not True:
         raise MessageEvidenceError('message_content_unverified')
     normalized = []
+    by_id = {}
     for record in records:
         if not isinstance(record, dict) or record.get('kind') != 'message':
             # Recap/call rows are not evidence that the message surface was acquired.
@@ -65,7 +66,8 @@ def _observation(capture, observation):
         if direction not in ('inbound', 'outbound', 'unknown'):
             raise MessageEvidenceError('invalid_message_direction')
         event_id = record.get('id') if record.get('id_basis') == 'provider' else None
-        if event_id is not None and (not isinstance(event_id, str) or not 1 <= len(event_id) <= 160):
+        if event_id is not None and (not isinstance(event_id, str) or not 1 <= len(event_id) <= 160
+                                     or event_id != event_id.strip() or not event_id.isprintable()):
             raise MessageEvidenceError('invalid_message_identity')
         event_at = _instant(record.get('at')) if record.get('time_basis') == 'provider_timestamp' else None
         if event_at and event_at > observed + timedelta(minutes=1):
@@ -75,11 +77,18 @@ def _observation(capture, observation):
             raise MessageEvidenceError('invalid_message_facts')
         if any(not isinstance(value, str) or len(value) > 500 for value in facts.values()):
             raise MessageEvidenceError('invalid_message_facts')
-        normalized.append({'id': event_id, 'at': _utc(event_at) if event_at else None,
-                           'kind': 'message', 'direction': direction, 'text': text,
-                           'basis': 'rendered_message', 'has_attachment': record.get('has_attachment') is True,
-                           'facts': facts,
-                           'uncertainty': 'source_time_unknown' if event_at is None else 'rendered_message'})
+        item = {'id': event_id, 'at': _utc(event_at) if event_at else None,
+                'kind': 'message', 'direction': direction, 'text': text,
+                'basis': 'rendered_message', 'has_attachment': record.get('has_attachment') is True,
+                'facts': facts,
+                'uncertainty': 'source_time_unknown' if event_at is None else 'rendered_message'}
+        if event_id is not None:
+            if event_id in by_id:
+                if item != by_id[event_id]:
+                    raise MessageEvidenceError('message_identity_conflict')
+                continue
+            by_id[event_id] = item
+        normalized.append(item)
     if sum(len(record['text']) for record in normalized) > 32000:
         raise MessageEvidenceError('message_evidence_exceeds_bound')
     return {'surface': surface, 'messages': normalized, 'empty_state_observed': not normalized}
@@ -129,8 +138,8 @@ def acquisition(capture, *, requested_surface='rendered_thread'):
                 'uncertainty': ('direction_unknown' if message['direction'] == 'unknown'
                                 else 'event_identity_unknown' if message['id'] is None
                                 else 'source_time_unknown' if message['at'] is None else '')}
-        if (message['direction'] == 'inbound' and message['id'] and message['at']
-                and any(value.strip() for value in message['facts'].values())):
+        # A native inbound event can carry no extractable facts. Its clock still matters.
+        if message['direction'] == 'inbound' and message['id'] and message['at']:
             candidates.append(message)
     if candidates:
         latest = max(candidates, key=lambda value: (value['at'], value['id'] or ''))

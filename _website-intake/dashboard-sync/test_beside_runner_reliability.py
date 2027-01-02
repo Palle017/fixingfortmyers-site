@@ -41,6 +41,13 @@ def completed():
                         'readbackVerified': True, 'counts': dict(COUNTS)}}
 
 
+def synthetic_receipt(before, after, plan, counts, journal, lease, proof, raw, snapshot):
+    return {'readbackVerified': True, 'counts': dict(counts),
+            'planSha256': proof['plan_sha256'], 'beforeSha256': proof['before_sha256'],
+            'afterSha256': proof['after_sha256'], 'capturedAt': proof['captured_at'],
+            'readbackAt': proof['readback_at']}
+
+
 class Clock:
     def __init__(self):
         self.now = 0.0
@@ -74,7 +81,7 @@ class Fixture:
         self.claim_behavior = None
         self.worker_behavior = None
         self.state = queued()
-        self.baseline = {'leads': []}
+        self.baseline = {'complete': True, 'leads': []}
         self.inventory_cost = 0.0
         self.thread_cost = 0.0
         self.thread_failure = False
@@ -91,7 +98,7 @@ class Fixture:
             validate_baseline=lambda value: None, connect=lambda path: self.database(),
             ingest=lambda *args: {'ok': True}, plan_import=lambda *args: copy.deepcopy(self.plan),
             verify_after=lambda before, after, plan: {'ok': True})
-        self.queue = SimpleNamespace(completion=lambda *args: {'readbackVerified': True})
+        self.queue = SimpleNamespace(completion=synthetic_receipt)
 
     def save(self):
         self.settings.write_text(json.dumps(self.values))
@@ -134,7 +141,8 @@ class Fixture:
                 if action == 'progress':
                     fixture.state = {**fixture.state, 'phase': body['phase']}
                 if action == 'complete':
-                    fixture.state = {**fixture.state, 'status': 'complete', 'phase': 'complete'}
+                    fixture.state = {**fixture.state, 'status': 'complete', 'phase': 'complete',
+                                     'receipt': body['receipt'], 'lastSuccessReceipt': body['receipt']}
                 return Response({'ok': True, 'state': copy.deepcopy(fixture.state),
                                  'baseline': copy.deepcopy(fixture.baseline)})
         return Opener()
@@ -147,7 +155,8 @@ class Fixture:
             self.clock.advance(self.import_cost)
             journal = Path(args[args.index('--journal') + 1])
             journal.write_text('{}')
-            self.baseline = {'leads': [{'id': 'beside:chat:' + CID}]}
+            self.baseline = {'complete': True, 'leads': [
+                {'id': 'beside:chat:' + CID, 'source': 'beside', 'source_id': 'chat:' + CID}]}
             return SimpleNamespace(returncode=0, stderr='')
         mode, output = args[1], Path(args[2])
         self.capture_calls.append((mode, timeout, self.clock()))
@@ -507,6 +516,23 @@ class ClaimTests(unittest.TestCase):
 
 
 class ReconciliationTests(unittest.TestCase):
+    def test_receipt_schema_matches_receiver(self):
+        receipt = completed()['receipt']
+        self.assertTrue(A.verified_receipt(receipt))
+        self.assertTrue(A.verified_receipt({**receipt, 'capturedAt': '2026-10-22T01:00:02.123+01:00'}))
+        for change in ({'extra': SENTINEL}, {'capturedAt': '2026-10-22X00:00:02Z'},
+                       {'readbackAt': '20261022T000004Z'}, {'readbackAt': '2026-10-22T00:00:04+00:61'}):
+            self.assertFalse(A.verified_receipt({**receipt, **change}))
+
+    def test_conflicting_success_cannot_release_a_held_import(self):
+        state = completed()
+        with tempfile.TemporaryDirectory() as root:
+            old, new = self.fixture(root, 'write_uncertain')
+            for last in (None, {**state['receipt'], 'afterSha256': 'd' * 64},
+                         {**state['receipt'], 'counts': {**COUNTS, 'newCards': False}}):
+                self.assertEqual(new.held_claims({**state, 'lastSuccessReceipt': last}), [old.path.stem])
+            self.assertEqual(new.held_claims({**state, 'lastSuccessReceipt': state['receipt']}), [])
+
     def fixture(self, root, kind='uncertain'):
         clock = Clock()
         old = A.Attempt(root, clock)
