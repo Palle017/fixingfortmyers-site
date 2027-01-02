@@ -37,7 +37,7 @@ test('receipt page stays neutral without fresh backend-confirmed evidence and di
 test('mobile bar keeps only the call and request actions, call first',async t=>{
   const x=setup(t),d=x.w.document;await settle();const bar=d.querySelector('.mobile-contact-bar');
   assert.equal(bar.children.length,2);assert.equal(bar.children[0].getAttribute('href'),'tel:+12393972048');assert.equal(bar.children[1].getAttribute('href'),'#contact');
-  assert.deepEqual([...bar.children].map(node=>node.textContent),['Call Tony','Request a repair']);
+  assert.deepEqual([...bar.children].map(node=>node.textContent),['Call Tony','Request a quote']);
 });
 
 test('careers preserves the applicant-specific mobile introduction action',t=>{

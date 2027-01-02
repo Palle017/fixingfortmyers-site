@@ -75,7 +75,7 @@ for (const file of fs.readdirSync('.').filter(f=>f.endsWith('.html')&&f!=='index
   if(a.classList.contains('btn')||a.classList.contains('nav__cta')||/^(Book A Repair|Contact|Request this service|Tell Tony what|Use the short form)/i.test(a.textContent.trim()))a.textContent='Request a repair';
  }
  for(const a of d.querySelectorAll('a.btn[href^="tel:"]'))a.textContent='Call';
- if(file!=='careers.html')for(const bar of d.querySelectorAll('.mobile-contact-bar'))bar.innerHTML=`<a href="${escape(context)}">Request a repair</a><a href="tel:+12393972048">Call</a>`;
+ if(file!=='careers.html')for(const bar of d.querySelectorAll('.mobile-contact-bar'))bar.innerHTML=`<a href="${escape(context)}">Request a quote</a><a href="tel:+12393972048">Call</a>`;
  for(const p of d.querySelectorAll('.guide-sidebar p'))if(/Ready to describe your problem/.test(p.textContent))p.innerHTML=`<a href="${escape(context)}">Request a repair</a> with your vehicle and symptoms. You do not need to know the cause.`;
  // Keep a single consistent label throughout body and footer links.
  for(const a of d.querySelectorAll('a'))if(a.getAttribute('href')?.includes('#contact')&&/Book|Schedule|Get a quote|Talk to Tony|Send.*details|Request this/i.test(a.textContent))a.textContent='Request a repair';
