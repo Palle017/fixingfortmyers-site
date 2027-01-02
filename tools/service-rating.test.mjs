@@ -108,21 +108,28 @@ test('diagnosis and programming descriptions agree with the page and service dat
   }
 });
 
-test('engine repair: Request Repair links open the dedicated form for the engine service', () => {
+function assertServiceLinks(doc, service) {
+  const links = [...doc.querySelectorAll('a')];
+  const quotes = links.filter(a => a.textContent.trim() === 'Request a quote');
+  const repairs = links.filter(a => a.textContent.trim() === 'Request Repair');
+  assert.equal(quotes.length, 4, 'header, Contact menu, footer and mobile bar');
+  assert.equal(repairs.length, 2, 'hero and mid-page repair actions');
+  for (const link of [...quotes, ...repairs]) {
+    assert.equal(link.getAttribute('href'), '/request-a-repair?service=' + service);
+  }
+}
+
+test('engine repair: quote and repair links open the dedicated form for the engine service', () => {
   const html = read('engine-repair-fort-myers.html');
   const doc = new JSDOM(html).window.document;
-  const repairLinks = [...doc.querySelectorAll('a')].filter(a => /^Request(?: a)? [Rr]epair$/.test(a.textContent.replace(/\s+/g, ' ').trim()));
-  assert.equal(repairLinks.length, 6, 'nav, mobile menu, hero, mid-page CTA, footer, and mobile bar');
-  for (const link of repairLinks) assert.equal(link.getAttribute('href'), '/request-a-repair?service=engine');
+  assertServiceLinks(doc, 'engine');
   assert.equal(doc.querySelectorAll('a[href*="service=engine#contact"]').length, 0);
   assert.doesNotMatch(html, /service=engine#contact/);
 });
 
 test('no-start diagnosis: repair links keep the service, the hero note is plain, and Text the shop sits beside Call', () => {
   const doc = new JSDOM(read('no-start-diagnosis-fort-myers.html')).window.document;
-  const repairLinks = [...doc.querySelectorAll('a')].filter(a => /^Request(?: a)? [Rr]epair$/.test(a.textContent.replace(/\s+/g, ' ').trim()));
-  assert.equal(repairLinks.length, 6, 'nav, mobile menu, hero, mid-page CTA, footer, and mobile bar');
-  for (const link of repairLinks) assert.equal(link.getAttribute('href'), '/request-a-repair?service=no-start');
+  assertServiceLinks(doc, 'no-start');
   assert.equal(doc.querySelectorAll('a[href*="service=electrical"]').length, 0);
   const hero = doc.querySelector('.service-hero');
   assert.equal(hero.querySelector('.service-contact-note')?.textContent.trim(), 'Send what you know. Tony reviews it and calls you back to confirm.');
