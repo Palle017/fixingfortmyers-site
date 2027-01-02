@@ -72,7 +72,7 @@ ws_faq=[
  ("Do you work on diesels, hot rods and restorations?","Yes. Diesel repair, hot rod work and restoration projects are all done in the workshop."),
  ("Where is the workshop?","The workshop is based at Bayshore Ranch in the Fort Myers area. Call Tony at (239) 397-2048 to coordinate drop-off or pick-up."),
 ]
-build('workshop',"Tony’s Workshop | Engine, Transmission &amp; Major Repair | Perfect Timing Auto Repair LLC","Tony’s Workshop",
+build('workshop',"Major Repairs | Perfect Timing Performance and Auto Repair","Tony’s Workshop",
  "Tony’s fully equipped repair workshop at Bayshore Ranch, Fort Myers: engine and transmission rebuilds, walnut blasting, diesel, hot rods, restoration and paint correction. Drop-off or pick-up by appointment.",
  'workshop_body.html',ws_faq,'engine','Engine, transmission and major repair workshop','workshop-wide.webp')
 
@@ -83,6 +83,6 @@ paint_faq=[
  ("Do I bring the car to you?","Yes. Send photos first, then book a time to drop the vehicle at <a href=\"/workshop\">Tony’s workshop</a>. Concierge pickup and return is available as a paid add-on."),
  ("What should I send to get a quote?","Year, make, model and colour, and a few daylight photos: the whole vehicle, then close-ups of the areas that bother you. Say whether you want paint work, correction, a detail or all three."),
 ]
-build('paint-correction-detailing-fort-myers',"Paint Correction &amp; Detailing in Fort Myers, FL | Perfect Timing Auto Repair LLC","Paint Correction & Detailing in Fort Myers, FL",
+build('paint-correction-detailing-fort-myers',"Detailing | Perfect Timing Performance and Auto Repair","Paint Correction & Detailing in Fort Myers, FL",
  "Paint work, buffing, paint correction and detailing in Fort Myers. Send photos and Tony confirms what can be polished out and what needs paint. (239) 397-2048.",
  'paint_body.html',paint_faq,'maintenance','Paint Correction, Paint Work and Detailing','tony-at-work.webp')

@@ -676,7 +676,7 @@
   const smsHref = body => `sms:+12393972048?&body=${encodeURIComponent(body)}`;
   const refreshDraftLinks = () => {
     if (textDraft) textDraft.href = smsHref(preview.value);
-    byId('request-email').href = `mailto:fixingfortmyers@gmail.com?subject=${encodeURIComponent('Repair inquiry for Perfect Timing Auto Repair')}&body=${encodeURIComponent(preview.value)}`;
+    byId('request-email').href = `mailto:fixingfortmyers@gmail.com?subject=${encodeURIComponent('Repair inquiry via Perfect Timing Performance and Auto Repair')}&body=${encodeURIComponent(preview.value)}`;
   };
   preview.addEventListener('input',refreshDraftLinks);
   const uid = () => crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -744,7 +744,7 @@
   const makeBackup = data => {
     const callback = data.phone || 'Please reply to this text';
     const consent = !endpoint ? 'Please reply about this repair inquiry.' : data.smsConsent ? `Text-message consent: Yes\n${consentDisclosure}` : 'Text-message consent: No; please call';
-    const message = `Repair inquiry for Perfect Timing Auto Repair\n\nName: ${data.name}\nCallback: ${callback}\nVehicle: ${data.vehicle}\nService: ${data.service}\n\n${data.details}\n\n${consent}${draftChannel ? '\nWebsite source: ' + draftChannel : ''}\nWebsite page context: /${sourcePage}${sourcePage ? ' (last guide or service viewed)' : ''}`;
+    const message = `Repair inquiry via Perfect Timing Performance and Auto Repair\n\nName: ${data.name}\nCallback: ${callback}\nVehicle: ${data.vehicle}\nService: ${data.service}\n\n${data.details}\n\n${consent}${draftChannel ? '\nWebsite source: ' + draftChannel : ''}\nWebsite page context: /${sourcePage}${sourcePage ? ' (last guide or service viewed)' : ''}`;
     preview.value = message;
     refreshDraftLinks();
     backup.hidden = false;
@@ -1243,7 +1243,7 @@
     try {
       Promise.resolve(context.registerTool({
         name:'prepare_repair_request',
-        description:'Fill the visible Perfect Timing Auto Repair intake form with customer-provided repair and contact details. Preserves omitted fields and returns missing fields or readiness for customer review and manual submission.',
+        description:'Fill the visible Perfect Timing Performance and Auto Repair intake form with customer-provided repair and contact details. Preserves omitted fields and returns missing fields or readiness for customer review and manual submission.',
         inputSchema:{type:'object', properties:repairToolProperties, additionalProperties:false},
         execute:prepareRepairRequest,
         annotations:{readOnlyHint:false, consequentialHint:false, untrustedContentHint:false}

@@ -11,7 +11,7 @@ const argument = process.argv[2] || '--port=18947', port = Number(argument.slice
 if (process.argv.length > 3 || !/^--port=\d+$/.test(argument) || port < 1024 || port > 65535) throw Error('Use --port= with a number from 1024 through 65535.');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), origin = 'http://localhost:' + port;
 const types = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.webp': 'image/webp', '.woff2': 'font/woff2', '.ico': 'image/x-icon'};
-const files = new Map(['customer-conversation.css', 'customer-conversation.js', 'customer-conversation-protocol.js', 'assets/nav-pt-logo-176.webp', 'assets/fonts/barlow-400-latin.woff2', 'assets/fonts/barlow-600-latin.woff2', 'assets/fonts/barlow-800-latin.woff2', 'favicon.ico'].map(name => ['/' + name, name]));
+const files = new Map(['customer-conversation.css', 'customer-conversation.js', 'customer-conversation-protocol.js', 'assets/pt-site.png', 'assets/fonts/barlow-400-latin.woff2', 'assets/fonts/barlow-600-latin.woff2', 'assets/fonts/barlow-800-latin.woff2', 'favicon.ico'].map(name => ['/' + name, name]));
 for (const name of ['/customer-conversation', '/customer-conversation.html']) files.set(name, 'customer-conversation.html');
 
 const api = mockApi(), sample = api.create();

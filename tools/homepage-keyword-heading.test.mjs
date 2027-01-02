@@ -7,7 +7,7 @@ import {JSDOM} from 'jsdom';
 
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const document = new JSDOM(html).window.document;
-const TITLE = 'Auto Repair Fort Myers, FL | Engine, Transmission & Diesel';
+const TITLE = 'Perfect Timing Performance and Auto Repair | Fort Myers, FL';
 const BANNED = /\b(shop|mobile|pick-?up|by appointment|24\/7)\b/i;
 
 test('homepage has exactly one keyword H1 with the slogan as a visible tagline', () => {

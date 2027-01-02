@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {JSDOM} from 'jsdom';
 
-const TITLE = 'Request a repair | Perfect Timing Auto Repair, Fort Myers';
+const TITLE = 'Request repair | Perfect Timing Performance and Auto Repair';
 const DESCRIPTION = 'Request auto repair in Fort Myers, rated 4.8★. Engine, transmission, diesel, car A/C and more. Fast replies: call (239) 397-2048.';
 const BANNED = [/shop/i, /mobile/i, /pickup/i, /by appointment/i, /24\/7/];
 

@@ -37,7 +37,7 @@ test('homepage places Order Parts next to Call Tony without changing the ranking
   const html = read('index.html');
   const document = new JSDOM(html).window.document;
   assert.equal(document.querySelector('h1')?.textContent.trim(), 'Engine, Transmission & Diesel Repair in Fort Myers');
-  assert.equal(document.title, 'Auto Repair Fort Myers, FL | Engine, Transmission & Diesel');
+  assert.equal(document.title, 'Perfect Timing Performance and Auto Repair | Fort Myers, FL');
   const actions = [...document.querySelectorAll('.home-callback .home-start__actions a')];
   const call = actions.find(anchor => anchor.textContent.trim() === 'Call Tony');
   const parts = actions[actions.indexOf(call) + 1];
@@ -119,7 +119,7 @@ test('shared navigation offers Order Parts and keeps both quote links on the sam
     const headerParts = document.querySelector('.pt-layout-navigation > a.pt-layout-parts');
     assert.equal(headerParts?.getAttribute('href'), '/parts', file + ': header Order Parts link');
     assert.equal(headerParts?.textContent.trim(), 'Order Parts', file + ': header Order Parts label');
-    assert.match(html, /layout-navigation\.css\?v=20270102-actions/, file + ': navigation CSS cache key');
+    assert.match(html, /layout-navigation\.css\?v=20270102-display/, file + ': navigation CSS cache key');
     assert.ok([...document.querySelectorAll('a[href="/parts"]')].some(anchor => anchor.textContent.replace(/\s+/g, ' ').trim().startsWith('Order Parts')), file + ': Order Parts is reachable');
     if (file === 'parts.html') assert.equal(headerParts.getAttribute('aria-current'), 'page');
     window.close();

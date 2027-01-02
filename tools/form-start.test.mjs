@@ -155,7 +155,7 @@ test('both callback pages load the current form controls and contact links', () 
   const html = read('request-a-repair.html') + read('index.html');
   for (const page of ['index.html', 'request-a-repair.html']) {
     const entry = read(page);
-    assert.equal(entry.split('/site.js?v=20261227-draft-key').length - 1, 1, page);
+    assert.equal(entry.split('/site.js?v=20270102-display').length - 1, 1, page);
     assert.equal(entry.split('/request-form-v1.js?v=20261231-injector-events').length - 1, 1, page);
   }
   assert.equal(html.split('/my-garage-config.js?v=20261221-garage').length - 1, 2);
