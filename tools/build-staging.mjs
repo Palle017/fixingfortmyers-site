@@ -130,7 +130,7 @@ export function buildStaging(root = projectRoot) {
       if (name === 'careers.js') {
         if (!script.includes("https://formsubmit.co/ajax/fixingfortmyers@gmail.com")) throw new Error('Careers endpoint changed; review staging isolation');
         script = script.replace('https://formsubmit.co/ajax/fixingfortmyers@gmail.com', '/__staging/mock/careers')
-          .replace('Application received. Thank you for applying to Perfect Timing Auto Repair.','STAGING simulation complete. No application was sent.')
+          .replace('Application received. Thank you for applying through Perfect Timing Performance and Auto Repair.','STAGING simulation complete. No application was sent.')
           .replace("window.alert('IT guy says application received');",'');
       }
       files.set(name,syntheticText(script));

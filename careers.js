@@ -46,14 +46,14 @@
     try {
       const response = await fetch(endpoint, {
         method:'POST', credentials:'omit', headers:{'Content-Type':'application/json','Accept':'application/json'},
-        body:JSON.stringify({...data,_subject:'Careers application - Perfect Timing',_template:'table',_replyto:data.email,_url:'https://fixingfortmyers.com/careers'}), signal:controller.signal
+        body:JSON.stringify({...data,_subject:'Careers application - Perfect Timing Performance and Auto Repair',_template:'table',_replyto:data.email,_url:'https://fixingfortmyers.com/careers'}), signal:controller.signal
       });
       const result = await response.json();
       const reply = String(result.message || '');
       if (/activat|confirm your email|check your email|verify your email/i.test(reply)) throw new Error('activation');
       if (!response.ok || ![true, 'true'].includes(result.success)) throw new Error('Receipt not confirmed');
       received = true;
-      status.textContent = 'Application received. Thank you for applying to Perfect Timing Auto Repair.';
+      status.textContent = 'Application received. Thank you for applying through Perfect Timing Performance and Auto Repair.';
       submit.textContent = 'Application received';
       window.alert('IT guy says application received');
     } catch (error) {

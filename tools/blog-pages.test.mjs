@@ -10,10 +10,10 @@ const read = file => fs.readFileSync(new URL(file, root), 'utf8');
 const SITE = 'https://fixingfortmyers.com';
 const BANNED = [/shop/i, /mobile/i, /pickup/i, /by appointment/i, /24\/7/];
 const blogFiles = fs.readdirSync(new URL('blog/', root)).filter(name => name.endsWith('.html')).sort();
-const INDEX_TITLE = 'Repair notes | Perfect Timing Auto Repair';
-const INDEX_DESC = 'Repair notes from Tony at Perfect Timing Auto Repair in Fort Myers. Call (239) 397-2048.';
+const INDEX_TITLE = 'Repair notes | Perfect Timing Performance and Auto Repair';
+const INDEX_DESC = 'Repair notes from Tony at Perfect Timing Performance and Auto Repair in Fort Myers. Call (239) 397-2048.';
 const POST_TITLE = 'Sample repair note | Perfect Timing';
-const POST_DESC = 'Sample repair note from Tony at Perfect Timing Auto Repair in Fort Myers. Call (239) 397-2048.';
+const POST_DESC = 'Sample repair note from Tony at Perfect Timing Performance and Auto Repair in Fort Myers. Call (239) 397-2048.';
 const NOTE_SLUG = 'brake-job-cost-fort-myers';
 const NOTE_TITLE = 'Brake Job Cost in Fort Myers | Pads vs. Pads and Rotors';
 const NOTE_DESC = 'Compare brake pads vs. pads and rotors in Fort Myers. Check the axle, labor and caliper costs. Bring a written estimate for a free review.';
@@ -111,8 +111,8 @@ test('post template carries the article snippet, related services, and closing a
   assert.equal(article.author.name, 'Tony');
   assert.equal(article.author.affiliation.name, 'Perfect Timing Auto Repair');
   assert.equal(article.publisher.name, 'Perfect Timing Auto Repair');
-  assert.equal(article.publisher.logo.url, `${SITE}/assets/pt-logo-new.webp`);
-  assert.equal(article.image, `${SITE}/assets/og-card-20260906.jpg`);
+  assert.equal(article.publisher.logo.url, `${SITE}/assets/pt-site.png`);
+  assert.equal(article.image, `${SITE}/assets/pt-site-share.jpg`);
 });
 
 test('published brake-cost note matches its snippet, date, and related services', () => {

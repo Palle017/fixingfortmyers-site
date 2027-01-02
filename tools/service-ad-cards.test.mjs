@@ -27,7 +27,7 @@ const pages = [
     id: 'engine-ad',
     headline: "If it's knocking, ticking, or leaving a puddle, we'll get in there.",
     service: 'engine',
-    image: '/assets/campaign-engine.webp'
+    image: '/assets/gbp-v8-engine-on-stand.webp'
   },
   {
     file: 'transmission-repair-fort-myers.html',
@@ -35,7 +35,7 @@ const pages = [
     id: 'transmission-ad',
     headline: "If it's slipping, banging, or slow to grab a gear, we'll sort that shift.",
     service: 'transmission',
-    image: '/assets/campaign-transmission.webp'
+    image: '/assets/transmission-repair-open-case-edited.webp'
   },
   {
     file: 'diesel-repair-fort-myers.html',
@@ -43,7 +43,7 @@ const pages = [
     id: 'diesel-ad',
     headline: "If it smokes, limps, or won't fire up, we'll test that diesel.",
     service: 'diesel',
-    image: '/assets/campaign-truck.webp'
+    image: '/assets/gbp-chevy-pickup-tailgate.webp'
   },
   {
     file: 'detailing-fort-myers.html',

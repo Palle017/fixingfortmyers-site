@@ -11,7 +11,7 @@ const banned = /seamless|elevate|unparalleled|top-notch|cutting-edge|state-of-th
 test('detailing page explains each service in plain language', () => {
   const html = read('detailing-fort-myers.html');
   const document = new JSDOM(html).window.document;
-  assert.equal(document.querySelector('title').textContent, 'Car Detailing in Fort Myers | Perfect Timing Auto Repair');
+  assert.equal(document.querySelector('title').textContent, 'Car detailing | Perfect Timing Performance and Auto Repair');
   assert.equal(document.querySelector('h1').textContent, 'Car Detailing in Fort Myers');
   assert.equal(document.querySelector('link[rel="canonical"]').getAttribute('href'), 'https://fixingfortmyers.com/detailing-fort-myers');
   const visible = document.body.textContent.replace(/\s+/g, ' ');

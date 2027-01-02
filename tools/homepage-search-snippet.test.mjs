@@ -23,13 +23,13 @@ test('homepage search snippet describes OEM diagnostics, services, rating and ph
     assert.ok(description.length <= 160, `description is ${description.length} characters`);
     assertNoPrivateAddress(assert, description);
   }
-  assert.equal(document.querySelector('title').textContent, 'Auto Repair Fort Myers, FL | Engine, Transmission & Diesel');
+  assert.equal(document.querySelector('title').textContent, 'Perfect Timing Performance and Auto Repair | Fort Myers, FL');
   assert.equal(
     document.querySelector('meta[property="og:title"]').getAttribute('content'),
-    'Auto Repair Fort Myers, FL | Engine, Transmission & Diesel'
+    'Perfect Timing Performance and Auto Repair | Fort Myers, FL'
   );
   assert.equal(
     document.querySelector('meta[name="twitter:title"]').getAttribute('content'),
-    'Auto Repair Fort Myers, FL | Engine, Transmission & Diesel'
+    'Perfect Timing Performance and Auto Repair | Fort Myers, FL'
   );
 });
