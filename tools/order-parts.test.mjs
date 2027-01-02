@@ -94,7 +94,7 @@ test('Order Parts page explains downtime, pricing and the Tony confirmation rule
   assertNoPrivateAddress(assert, html);
 });
 
-test('every public page uses Order Parts and offers it from the header', () => {
+test('shared navigation offers Order Parts and keeps both quote links on the same request path', () => {
   const root = new URL('../', import.meta.url);
   const files = [
     ...fs.readdirSync(root).filter(name => name.endsWith('.html')),
@@ -105,13 +105,24 @@ test('every public page uses Order Parts and offers it from the header', () => {
     const html = fs.readFileSync(new URL(file, root), 'utf8');
     assert.doesNotMatch(html, /Request a parts quote/, file + ': leftover parts-quote label');
     if (!html.includes('class="pt-layout-navigation"')) continue;
-    const document = new JSDOM(html).window.document;
+    const {window} = new JSDOM(html);
+    const {document} = window;
+    const request = document.querySelector('.pt-layout-navigation > a.pt-layout-request');
+    assert.equal(request?.textContent.trim(), 'Request a quote', file + ': header quote label');
+    const contact = [...document.querySelectorAll('.pt-layout-panel a')].filter(a => a.textContent.trim() === 'Request a quote');
+    assert.equal(contact.length, 1, file + ': one quote link in the Contact menu');
+    assert.equal(contact[0].getAttribute('href'), request.getAttribute('href'), file + ': same quote destination');
+    if (file === 'index.html') assert.equal(request.getAttribute('href'), '#contact');
+    for (const link of document.querySelectorAll('footer a, .mobile-contact-bar a')) {
+      assert.doesNotMatch(link.textContent.trim(), /^Request (?:a )?repair$/i, file + ': old navigation label');
+    }
     const headerParts = document.querySelector('.pt-layout-navigation > a.pt-layout-parts');
     assert.equal(headerParts?.getAttribute('href'), '/parts', file + ': header Order Parts link');
     assert.equal(headerParts?.textContent.trim(), 'Order Parts', file + ': header Order Parts label');
     assert.match(html, /layout-navigation\.css\?v=20270102-actions/, file + ': navigation CSS cache key');
     assert.ok([...document.querySelectorAll('a[href="/parts"]')].some(anchor => anchor.textContent.replace(/\s+/g, ' ').trim().startsWith('Order Parts')), file + ': Order Parts is reachable');
     if (file === 'parts.html') assert.equal(headerParts.getAttribute('aria-current'), 'page');
+    window.close();
     checked += 1;
   }
   assert.ok(checked >= 70, `only ${checked} pages have the shared navigation`);
