@@ -8,6 +8,31 @@ import { assertNoPrivateAddress } from './private-address.mjs';
 const read = name => fs.readFileSync(new URL('../' + name, import.meta.url), 'utf8');
 const BANNED = /\bshop\b|\bmobile\b|\bpick-?up\b|by appointment|24\/7/i;
 
+test('the two header actions share the blue button treatment, including on the current parts page', t => {
+  const {window} = new JSDOM(read('parts.html'));
+  t.after(() => window.close());
+  const {document} = window;
+  const style = document.createElement('style');
+  style.textContent = read('layout-navigation.css');
+  document.head.append(style);
+  const parts = document.querySelector('.pt-layout-parts');
+  const request = document.querySelector('.pt-layout-request');
+  const button = window.getComputedStyle(parts);
+  const reference = window.getComputedStyle(request);
+  assert.equal(button.backgroundColor, 'rgb(58, 190, 255)');
+  assert.equal(button.color, 'rgb(6, 18, 30)');
+  assert.equal(button.minHeight, '48px');
+  for (const key of ['backgroundColor', 'color', 'borderRadius', 'padding', 'minHeight', 'fontSize', 'fontWeight', 'gap', 'whiteSpace']) {
+    assert.equal(button[key], reference[key], key);
+  }
+  const rules = [...style.sheet.cssRules];
+  for (const action of [parts, request]) {
+    const selector = '.' + action.className + ':hover';
+    const hover = rules.find(rule => rule.selectorText?.split(',').some(s => s.trim() === selector));
+    assert.equal(hover?.style.backgroundColor, 'rgb(139, 219, 255)', selector);
+  }
+});
+
 test('homepage places Order Parts next to Call Tony without changing the ranking H1 or snippet', () => {
   const html = read('index.html');
   const document = new JSDOM(html).window.document;
@@ -84,7 +109,7 @@ test('every public page uses Order Parts and offers it from the header', () => {
     const headerParts = document.querySelector('.pt-layout-navigation > a.pt-layout-parts');
     assert.equal(headerParts?.getAttribute('href'), '/parts', file + ': header Order Parts link');
     assert.equal(headerParts?.textContent.trim(), 'Order Parts', file + ': header Order Parts label');
-    assert.match(html, /layout-navigation\.css\?v=20261225-order-parts/, file + ': navigation CSS cache key');
+    assert.match(html, /layout-navigation\.css\?v=20270102-actions/, file + ': navigation CSS cache key');
     assert.ok([...document.querySelectorAll('a[href="/parts"]')].some(anchor => anchor.textContent.replace(/\s+/g, ' ').trim().startsWith('Order Parts')), file + ': Order Parts is reachable');
     if (file === 'parts.html') assert.equal(headerParts.getAttribute('aria-current'), 'page');
     checked += 1;
