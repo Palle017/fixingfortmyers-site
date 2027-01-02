@@ -19,10 +19,11 @@ import sys
 import time
 from urllib import error, request
 from urllib.parse import urlsplit
-from beside_uia import CaptureError, OTP_MESSAGE, OTP_WARNING, conversation, generic_review, review_content
+from beside_uia import ID as CHAT_ID, CaptureError, OTP_MESSAGE, OTP_WARNING, conversation, generic_review, review_content
 import beside_intake
 import beside_extract
 import beside_attempt
+from beside_card_coverage import CheckError, index_rows, rendered_message_coverage
 from beside_evidence import review_needed, qualifier_summary
 from beside_capacity import disk_headroom
 
@@ -80,8 +81,10 @@ def relative_label(label):
 def preview_groups(inventory,checkpoint):
     records=inventory.get('records')
     if not isinstance(records,list) or not records or len(records)>200:raise ScanError('CAPTURE_INCOMPLETE')
-    ids=[row.get('conversation_id') for row in records]
-    if len(ids)!=len(set(ids)):raise ScanError('SOURCE_IDENTITY_MISMATCH')
+    ids=[row.get('conversation_id') if isinstance(row,dict) else None for row in records]
+    if (any(not isinstance(cid,str) or not CHAT_ID.fullmatch(cid) for cid in ids)
+            or len(ids)!=len(set(ids))):
+        raise ScanError('SOURCE_IDENTITY_MISMATCH')
     prior=checkpoint.get('records',{})
     # Relative age text is presentation, but a reset can be a new identical call.
     # Recheck unchanged relative previews periodically as an additional safety net.
@@ -173,6 +176,18 @@ def selection_history(runs,observed_at,*,exclude=None):
             info['ignored_artifacts']+=1
     return history,info
 
+def due_visible_ids(inventory,checkpoint,changed):
+    """Use the same eligibility rule for selection and reporting, including static previews."""
+    due={row['conversation_id'] for row in changed}
+    now=selection_time(inventory.get('captured_at'))
+    prior=checkpoint.get('records',{})
+    for row in inventory['records']:
+        cid=row['conversation_id']
+        checked=selection_time(prior.get(cid,{}).get('checked_at'))
+        if not now or not checked or not 0 <= (now-checked).total_seconds() < SELECTION_RECHECK_SECONDS:
+            due.add(cid)
+    return due
+
 def fair_visible_selection(inventory,checkpoint,maximum,history,*,evidence=None):
     """Alternate fresh and oldest-due attempts at cap one. Larger caps reserve slot one for oldest due."""
     if type(maximum) is not int or not 1<=maximum<=25:raise ScanError('LOCAL_STORAGE_UNAVAILABLE')
@@ -180,7 +195,6 @@ def fair_visible_selection(inventory,checkpoint,maximum,history,*,evidence=None)
     changed=fresh+recheck
     total=len(changed)
     records=inventory['records'];prior=checkpoint.get('records',{});now=selection_time(inventory.get('captured_at'))
-    changed_ids={row['conversation_id'] for row in changed}
     history=history if isinstance(history,dict) else {}
     def times(row):
         cid=row['conversation_id'];previous=prior.get(cid,{})
@@ -194,7 +208,7 @@ def fair_visible_selection(inventory,checkpoint,maximum,history,*,evidence=None)
         first_seen=first_seen if first_seen and (now is None or first_seen<=now) else now
         effective=max(valid) if valid else first_seen
         pending=attempted in valid and (checked not in valid or attempted>checked)
-        return checked,effective or datetime.max.replace(tzinfo=timezone.utc),pending
+        return effective or datetime.max.replace(tzinfo=timezone.utc),pending
     if maximum==1 and fresh:
         oldest_turn=any(isinstance(item,dict) and item.get('last_single_slot_fresh') is True
                         for item in history.values())
@@ -202,15 +216,14 @@ def fair_visible_selection(inventory,checkpoint,maximum,history,*,evidence=None)
         # cannot repeatedly take fresh priority ahead of other previews.
         if not oldest_turn:
             for row in fresh:
-                _,_,pending=times(row)
+                _,pending=times(row)
                 if pending:continue
                 if evidence is not None:evidence['single_slot_fresh']=True
                 return [row],total
-    due=[row for row in records if row['conversation_id'] in changed_ids or times(row)[0] is None
-         or now is None or (now-times(row)[0]).total_seconds()>=SELECTION_RECHECK_SECONDS
-         or (now-times(row)[0]).total_seconds()<0]
+    due_ids=due_visible_ids(inventory,checkpoint,changed)
+    due=[row for row in records if row['conversation_id'] in due_ids]
     def oldest_key(row):
-        _,effective,pending=times(row)
+        effective,pending=times(row)
         # A failed read can share its timestamp with another row's first sighting.
         return effective,maximum==1 and pending,row['conversation_id']
     oldest=min(due or records,key=oldest_key)
@@ -226,7 +239,7 @@ def selection_scope(maximum,evidence):
 def uninspected_preview_count(inventory,checkpoint,captures):
     eligible,_=selected_changes(inventory,checkpoint,len(inventory['records']))
     saved={capture['conversation_id'] for capture in captures}
-    return sum(row['conversation_id'] not in saved for row in eligible)
+    return len(due_visible_ids(inventory,checkpoint,eligible)-saved)
 
 def read_with_selection_evidence(cid,read,evidence,persist):
     """Persist a request before reading; failure/attempt metadata never advances the checkpoint."""
@@ -234,6 +247,8 @@ def read_with_selection_evidence(cid,read,evidence,persist):
     evidence['attempts'].append(item);persist(evidence)
     try:
         captured=read(cid)
+        if not isinstance(captured,dict) or captured.get('conversation_id')!=cid:
+            raise ScanError('SOURCE_IDENTITY_MISMATCH')
     except ScanError:
         item['outcome']='source_read_failed';item['finished_at']=stamp();persist(evidence)
         raise
@@ -246,6 +261,7 @@ def read_with_selection_evidence(cid,read,evidence,persist):
 def visible_coverage(inventory,selected,captures,failures,evidence,history_info,parsed=None):
     attempted=len(evidence['attempts'])
     result={'format':'beside-visible-coverage/v1','visible_rows_inventoried':len(inventory['records']),
+        'visible_rows_not_selected':len(inventory['records'])-len(selected),
         'rows_selected':len(selected),'thread_read_requests':attempted,'rendered_thread_captures':len(captures),
         'thread_read_failures':len(failures),'selected_not_attempted':max(0,len(selected)-attempted),
         'visible_rows_without_rendered_capture':max(0,len(inventory['records'])-len(captures)),
@@ -359,6 +375,20 @@ def minimum_claim_budget(settings):
     # One claim, a fresh claimed inventory, the first full thread, and finalization.
     # Respect explicitly low settings by deferring; never silently extend a caller's slot.
     return HTTP_TIMEOUT_SECONDS+2*capture_ceiling(settings)+FINALIZATION_RESERVE_SECONDS+3
+
+def run_windows_slot(*,budget_seconds):
+    """The shared Windows task cannot advertise readiness if its whole slot is too short.
+
+    Preserve the caller's deadline and the existing non-fatal deferral contract. An
+    idle heartbeat can itself enqueue work, so check before even probing the source.
+    """
+    required=minimum_claim_budget({})
+    if budget_seconds<required:
+        return {'ok':True,'worker_ready':False,'readiness_deferred':True,
+                'deferred_reason':'INSUFFICIENT_CAPTURE_BUDGET','minimum_remaining_seconds':required,
+                'remaining_seconds':round(budget_seconds,3),'fresh_scan_performed':False,
+                'heartbeat_sent':False,'customer_messages_sent':False}
+    return run(budget_seconds=budget_seconds)
 
 def capture_timeout(settings,remaining,reserve_seconds=0):
     available=remaining-reserve_seconds-3
@@ -534,6 +564,15 @@ def require_captured_changes(selected,captures,*,failures=(),held=()):
     # Retained raw evidence is useful, but a failed read/parse is not a completed refresh.
     # A deliberately bounded pass may leave rows unattempted; that is reported separately.
     if failures or held or (selected and not captures):raise ScanError('CAPTURE_INCOMPLETE')
+    # A time-limited pass can end early. Successful reads must still be exactly the
+    # requested prefix, both before and after normalization. Never substitute a row.
+    wanted=[row['conversation_id'] for row in selected[:len(captures)]]
+    if len(wanted)!=len(captures) or len(set(wanted))!=len(wanted):
+        raise ScanError('SOURCE_IDENTITY_MISMATCH')
+    for cid,row in zip(wanted,captures):
+        if (not isinstance(row,dict) or not ('conversation_id' in row or 'id' in row)
+                or row.get('conversation_id',cid)!=cid or row.get('id',cid)!=cid):
+            raise ScanError('SOURCE_IDENTITY_MISMATCH')
 
 def require_requested_surface(conversations,requested_surface):
     if requested_surface not in ('rendered_thread','messages'):raise ScanError('CAPTURE_INCOMPLETE')
@@ -817,11 +856,14 @@ def _run(*,settings_path,budget_seconds,manual,requested_surface):
 
         report['thread_failures']=len(capture_failures)
         report['coverage']=visible_coverage(inventory,selected,captures,capture_failures,selection_evidence,history_info)
+        due_remaining=uninspected_preview_count(inventory,checkpoint,captures)
+        report['coverage']['changed_or_due_without_capture']=due_remaining
         report['coverage'].update(requested_surface=requested_surface,messages_verified=False)
         require_captured_changes(selected,captures,failures=capture_failures)
         worker('progress',phase='checking');phase='checking'
         baseline=worker('baseline')['baseline'];archive.validate_baseline(baseline)
-        by_id={row['id']:row for row in baseline['leads']}
+        try:by_id=index_rows(baseline)
+        except CheckError as exc:raise ScanError('BASELINE_UNAVAILABLE') from exc
         observed=stamp();review={'format':'beside-review/v1','classifications':{},'crosswalks':[]};conversations=[];held=[];capture_hashes={};review_needed_items=[]
         event('archive.plan')
         require_headroom()
@@ -862,7 +904,7 @@ def _run(*,settings_path,budget_seconds,manual,requested_surface):
             require_captured_changes(selected,conversations,held=held)
             require_requested_surface(conversations,requested_surface)
             report['coverage']['archived_classification_reviews_needed']=len(review_needed_items)
-            scope=f"{len(inventory['records'])} recent visible All-list conversations inventoried; {len(captures)} selected rendered threads read. {uninspected_preview_count(inventory,checkpoint,captures)} changed/due preview rows have no saved rendered capture in this pass. Not a full account export."
+            scope=f"{len(inventory['records'])} recent visible All-list conversations inventoried; {len(captures)} selected rendered threads read. {due_remaining} changed/due preview rows have no saved rendered capture in this pass. Not a full account export."
             scope+=' '+selection_scope(maximum,selection_evidence)
             if unchanged_probe:scope+=' No changed preview was detected; one visible thread was sampled.'
             snapshot={'format':'beside-snapshot/v1','account':{'provider_id':settings['mailbox_id'],'mailbox_id':settings['mailbox_id']},
@@ -878,7 +920,10 @@ def _run(*,settings_path,budget_seconds,manual,requested_surface):
         write(run_dir/'ownerdesk-before.json',baseline);write(run_dir/'review.json',review);write(run_dir/'plan.json',plan)
         write(run_dir/'review-needed.json',{'format':'beside-suppressed-review/v1','items':review_needed_items})
         # Existing sender validates exact plan, latest baseline and source-only fields.
-        latest=worker('baseline')['baseline'];write(run_dir/'latest-before.json',latest)
+        latest=worker('baseline')['baseline']
+        try:index_rows(latest)
+        except CheckError as exc:raise ScanError('BASELINE_UNAVAILABLE') from exc
+        write(run_dir/'latest-before.json',latest)
         if plan['batches']:
             import_timeout=begin_import(remaining,lambda:worker('progress',phase='importing'));phase='importing'
             command=[sys.executable,str(dependency/'apply_reviewed_plan.py'),'--plan',str(run_dir/'plan.json'),
@@ -896,9 +941,13 @@ def _run(*,settings_path,budget_seconds,manual,requested_surface):
             journal=load(run_dir/'apply-journal.json')
         else:journal=None
         worker('progress',phase='verifying');phase='verifying'
-        after=worker('baseline')['baseline'];event('readback.verify');verified=archive.verify_after(baseline,after,plan)
+        after=worker('baseline')['baseline'];event('readback.verify')
+        try:index_rows(after)
+        except CheckError as exc:raise ScanError('READBACK_MISMATCH') from exc
+        verified=archive.verify_after(baseline,after,plan)
         write(run_dir/'ownerdesk-after.json',after);write(run_dir/'readback-verification.json',verified)
         if not verified['ok']:raise ScanError('READBACK_MISMATCH')
+        report['coverage']['inbound_card_check']=rendered_message_coverage(conversations,after)
         readback=stamp();counts={'conversationsRead':len(inventory['records']),'conversationsChanged':capture_change_count(captures,plan,unchanged_probe),
             'archivedObservations':len(conversations),'newCards':len(plan['proposed']['new']),'updatedCards':len(plan['proposed']['updated']),
             'heldCards':len(plan['gaps'])+len(held),'skippedConversations':len(inventory['records'])-len(captures),'confirmedBatches':len(plan['batches'])}
@@ -908,11 +957,21 @@ def _run(*,settings_path,budget_seconds,manual,requested_surface):
             # Legacy full_threads_read is retained for compatibility; coverage defines its actual rendered scope.
             'coverage':report['coverage']}
         receipt=queue.completion(baseline,after,plan,counts,journal,lease,proof,raw_snapshot,snapshot)
+        if (not beside_attempt.verified_receipt(receipt) or receipt['counts']!=counts
+                or receipt['planSha256']!=proof['plan_sha256'] or receipt['beforeSha256']!=proof['before_sha256']
+                or receipt['afterSha256']!=proof['after_sha256'] or receipt['capturedAt']!=proof['captured_at']
+                or receipt['readbackAt']!=proof['readback_at']):
+            raise ScanError('VERIFICATION_REQUIRED')
         write(run_dir/'run-proof.json',proof);write(run_dir/'counts.json',counts);write(run_dir/'settings-before.json',settings)
         completed=worker('complete',receipt=receipt)
-        if completed['state']['status']!='complete':raise ScanError('VERIFICATION_REQUIRED')
-        # The server now holds a verified completion; later local errors must never be reported as a job failure.
+        # A successful complete response may already have committed. A conflicting
+        # echo needs review, never a second completion, fail request or checkpoint.
         completion_accepted=True
+        done=completed.get('state')
+        if (not isinstance(done,dict) or done.get('status')!='complete' or done.get('jobId')!=proof['job_id']
+                or any(archive.canonical(done.get(key))!=archive.canonical(receipt)
+                       for key in ('receipt','lastSuccessReceipt'))):
+            raise ScanError('VERIFICATION_REQUIRED')
         write(run_dir/'completion-receipt.json',completed)
         event('checkpoint')
         current=load(settings_path)

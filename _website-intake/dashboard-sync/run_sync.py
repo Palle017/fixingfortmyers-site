@@ -42,7 +42,7 @@ temporary.replace(PRIVATE / 'last-run.json')
 try:
     worker_enabled = json.loads((PRIVATE / 'config.json').read_text(encoding='utf-8-sig')).get('beside_refresh_enabled') is True
     if worker_enabled:
-        from beside_refresh_runner import run as refresh_beside
+        from beside_refresh_runner import run_windows_slot as refresh_beside
         status['beside_refresh'] = refresh_beside(budget_seconds=max(0, min(145, 165-(monotonic()-RUN_STARTED))))
         if not status['beside_refresh'].get('ok'):
             status['exit_code'] = 1

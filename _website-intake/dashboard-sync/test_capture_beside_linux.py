@@ -356,7 +356,8 @@ class SafetyAndWiring(unittest.TestCase):
         self.assertEqual(win[0], 'powershell.exe'); self.assertIn('capture_beside.ps1', win[3])
         lin = R.capture_command({'beside_capture_backend': 'linux'}, 'thread', Path('/p/o.json'), Path('/p/s.json'))
         self.assertTrue(lin[1].endswith('capture_beside_linux.py'))
-        self.assertEqual(lin[2:], ['-Mode', 'thread', '-OutputPath', '/p/o.json', '-SettingsPath', '/p/s.json'])
+        self.assertEqual(lin[2:], ['-Mode', 'thread', '-OutputPath', str(Path('/p/o.json')),
+                                   '-SettingsPath', str(Path('/p/s.json'))])
 
     def test_capture_timeout_linux_longer_windows_unchanged(self):
         self.assertEqual(R.capture_timeout({}, 150), 25)

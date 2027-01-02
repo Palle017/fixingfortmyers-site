@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 import beside_refresh_runner as R
-from test_beside_runner_reliability import Fixture
+from test_beside_runner_reliability import Fixture, synthetic_receipt
 
 NOW = '2026-10-23T12:00:00Z'
 
@@ -409,7 +409,7 @@ class CoverageIntegrationTests(unittest.TestCase):
                 self.assertEqual(proof['full_threads_read'], 1)
                 self.assertFalse(proof['coverage']['full_thread_history_verified'])
                 received.update(proof=proof, counts=counts)
-                return {'readbackVerified': True}
+                return synthetic_receipt(before, after, plan, counts, journal, lease, proof, raw, snapshot)
             fixture.queue.completion = completion
             out = fixture.run()
             self.assertTrue(out['ok'], out)

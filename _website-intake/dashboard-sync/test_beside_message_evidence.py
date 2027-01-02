@@ -34,6 +34,24 @@ def proven(records=None, **proof_changes):
 
 
 class MessageEvidenceTests(unittest.TestCase):
+    def test_inbound_clock_does_not_depend_on_extracting_vehicle_or_request_facts(self):
+        latest = message(id='msg_later', at='2026-10-17T03:15:00Z', text='Thanks', facts={})
+        result = U.conversation(proven([message(), latest]), 'a'*64, requested_surface='messages')
+        self.assertEqual(result['source_event_id'], 'msg_later')
+        self.assertEqual(result['source_event_at'], '2026-10-17T03:15:00.000Z')
+        self.assertEqual(result['priority_evidence']['repair_request']['event_id'], 'msg_synthetic_1')
+
+    def test_duplicate_or_conflicting_native_message_ids_do_not_inflate_coverage(self):
+        result = M.acquisition(proven([message(), message()]), requested_surface='messages')
+        self.assertEqual(len(result['messages']), 1)
+        with self.assertRaisesRegex(M.MessageEvidenceError, 'message_identity_conflict'):
+            M.acquisition(proven([message(), message(text='Changed')]), requested_surface='messages')
+        for identity in ('  ', ' msg', 'msg\n'):
+            with self.assertRaisesRegex(M.MessageEvidenceError, 'invalid_message_identity'):
+                M.acquisition(proven([message(id=identity)]), requested_surface='messages')
+        anonymous = message(id=None, id_basis='unknown')
+        self.assertEqual(len(M.acquisition(proven([anonymous, anonymous]), requested_surface='messages')['messages']), 2)
+
     def test_legacy_rendered_thread_is_explicitly_not_verified_messages(self):
         result = U.conversation(capture(), 'a' * 64)
         self.assertFalse(result['acquisition']['messages_verified'])
