@@ -1,4 +1,4 @@
-// Sticky mobile bar: "Call Tony" comes first and "Request a repair" is an equal-weight full button beside it.
+// Sticky mobile bar: "Call Tony" comes first and "Request a quote" is an equal-weight full button beside it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -21,8 +21,9 @@ for (const page of pages) test(`${page}: sticky bar leads with "Call Tony" in th
   assert.equal(links[0].textContent, 'Call Tony');
   assert.notEqual(links[1].getAttribute('href'), 'tel:+12393972048');
   // The bar's accessible name is plain, with no AI-assistant wording.
-  if (page === 'workshop.html' || (bar.getAttribute('aria-label').startsWith('Repair help') && links[1].textContent === 'Request a repair')) {
-    assert.equal(bar.getAttribute('aria-label'), 'Repair help: call Tony or request a repair');
+  if (page !== 'careers.html') assert.equal(links[1].textContent, 'Request a quote');
+  if (page === 'workshop.html' || bar.getAttribute('aria-label').startsWith('Repair help')) {
+    assert.equal(bar.getAttribute('aria-label'), 'Repair help: call Tony or request a quote');
   }
   // Both actions are full, equal-weight buttons: side by side, >=44px tall, no muted secondary style.
   const bundles = [...document.querySelectorAll('link[rel="stylesheet"][href*="bundle-page-"]')].map(link => read(link.getAttribute('href').split('?')[0].replace(/^\//, '')));

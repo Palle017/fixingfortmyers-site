@@ -8,6 +8,31 @@ import { assertNoPrivateAddress } from './private-address.mjs';
 const read = name => fs.readFileSync(new URL('../' + name, import.meta.url), 'utf8');
 const BANNED = /\bshop\b|\bmobile\b|\bpick-?up\b|by appointment|24\/7/i;
 
+test('the two header actions share the blue button treatment, including on the current parts page', t => {
+  const {window} = new JSDOM(read('parts.html'));
+  t.after(() => window.close());
+  const {document} = window;
+  const style = document.createElement('style');
+  style.textContent = read('layout-navigation.css');
+  document.head.append(style);
+  const parts = document.querySelector('.pt-layout-parts');
+  const request = document.querySelector('.pt-layout-request');
+  const button = window.getComputedStyle(parts);
+  const reference = window.getComputedStyle(request);
+  assert.equal(button.backgroundColor, 'rgb(58, 190, 255)');
+  assert.equal(button.color, 'rgb(6, 18, 30)');
+  assert.equal(button.minHeight, '48px');
+  for (const key of ['backgroundColor', 'color', 'borderRadius', 'padding', 'minHeight', 'fontSize', 'fontWeight', 'gap', 'whiteSpace']) {
+    assert.equal(button[key], reference[key], key);
+  }
+  const rules = [...style.sheet.cssRules];
+  for (const action of [parts, request]) {
+    const selector = '.' + action.className + ':hover';
+    const hover = rules.find(rule => rule.selectorText?.split(',').some(s => s.trim() === selector));
+    assert.equal(hover?.style.backgroundColor, 'rgb(139, 219, 255)', selector);
+  }
+});
+
 test('homepage places Order Parts next to Call Tony without changing the ranking H1 or snippet', () => {
   const html = read('index.html');
   const document = new JSDOM(html).window.document;
@@ -69,7 +94,7 @@ test('Order Parts page explains downtime, pricing and the Tony confirmation rule
   assertNoPrivateAddress(assert, html);
 });
 
-test('every public page uses Order Parts and offers it from the header', () => {
+test('shared navigation offers Order Parts and keeps both quote links on the same request path', () => {
   const root = new URL('../', import.meta.url);
   const files = [
     ...fs.readdirSync(root).filter(name => name.endsWith('.html')),
@@ -80,13 +105,24 @@ test('every public page uses Order Parts and offers it from the header', () => {
     const html = fs.readFileSync(new URL(file, root), 'utf8');
     assert.doesNotMatch(html, /Request a parts quote/, file + ': leftover parts-quote label');
     if (!html.includes('class="pt-layout-navigation"')) continue;
-    const document = new JSDOM(html).window.document;
+    const {window} = new JSDOM(html);
+    const {document} = window;
+    const request = document.querySelector('.pt-layout-navigation > a.pt-layout-request');
+    assert.equal(request?.textContent.trim(), 'Request a quote', file + ': header quote label');
+    const contact = [...document.querySelectorAll('.pt-layout-panel a')].filter(a => a.textContent.trim() === 'Request a quote');
+    assert.equal(contact.length, 1, file + ': one quote link in the Contact menu');
+    assert.equal(contact[0].getAttribute('href'), request.getAttribute('href'), file + ': same quote destination');
+    if (file === 'index.html') assert.equal(request.getAttribute('href'), '#contact');
+    for (const link of document.querySelectorAll('footer a, .mobile-contact-bar a')) {
+      assert.doesNotMatch(link.textContent.trim(), /^Request (?:a )?repair$/i, file + ': old navigation label');
+    }
     const headerParts = document.querySelector('.pt-layout-navigation > a.pt-layout-parts');
     assert.equal(headerParts?.getAttribute('href'), '/parts', file + ': header Order Parts link');
     assert.equal(headerParts?.textContent.trim(), 'Order Parts', file + ': header Order Parts label');
-    assert.match(html, /layout-navigation\.css\?v=20261225-order-parts/, file + ': navigation CSS cache key');
+    assert.match(html, /layout-navigation\.css\?v=20270102-actions/, file + ': navigation CSS cache key');
     assert.ok([...document.querySelectorAll('a[href="/parts"]')].some(anchor => anchor.textContent.replace(/\s+/g, ' ').trim().startsWith('Order Parts')), file + ': Order Parts is reachable');
     if (file === 'parts.html') assert.equal(headerParts.getAttribute('aria-current'), 'page');
+    window.close();
     checked += 1;
   }
   assert.ok(checked >= 70, `only ${checked} pages have the shared navigation`);

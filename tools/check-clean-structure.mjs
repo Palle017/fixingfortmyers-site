@@ -65,7 +65,7 @@ export function checkCleanPage(name,html){
     if(bar&&name!=='careers.html'){
       const actions=[...bar.querySelectorAll('a,button')];
       assert.equal(actions.length,2,`${name}: two mobile contact actions`);
-      assert.deepEqual(actions.map(text),['Call Tony','Request a repair'],name+': consistent mobile actions');
+      assert.deepEqual(actions.map(text),['Call Tony','Request a quote'],name+': consistent mobile actions');
       assert.equal(actions[0].getAttribute('href'),'tel:+12393972048',name+': mobile call number');
       const href=actions[1].getAttribute('href');
       const dedicatedRequest={'diesel-repair-fort-myers.html':'diesel','ac-repair-fort-myers.html':'ac','transmission-repair-fort-myers.html':'transmission','no-start-diagnosis-fort-myers.html':'no-start','engine-repair-fort-myers.html':'engine','check-engine-light-diagnosis-fort-myers.html':'diagnostics','module-programming-fort-myers.html':'programming','auto-diagnostics-fort-myers.html':'diagnostics','brake-repair-fort-myers.html':'brakes','blog/brake-job-cost-fort-myers.html':'brakes'};
